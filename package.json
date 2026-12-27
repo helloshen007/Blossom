@@ -14,8 +14,7 @@
     "test:kinematics": "node --test checks/kinematics-store.test.mjs",
     "test:dance": "node --test checks/dance-choreography.test.mjs",
     "test:audit": "node --test checks/mechanical-audit.test.mjs checks/voice-unseen-corpus.test.mjs",
-    "test:all": "node --test checks/gesture-math.test.mjs checks/voice-command.test.mjs checks/v3-jelly-morph.test.mjs checks/kinematics-store.test.mjs checks/dance-choreography.test.mjs checks/mechanical-audit.test.mjs checks/voice-unseen-corpus.test.mjs",
-    "verify:browser": "node checks/verify-voice-disassembly.mjs"
+    "test:all": "node --test checks/gesture-math.test.mjs checks/voice-command.test.mjs checks/v3-jelly-morph.test.mjs checks/kinematics-store.test.mjs checks/dance-choreography.test.mjs checks/mechanical-audit.test.mjs checks/voice-unseen-corpus.test.mjs"
   },
   "dependencies": {
     "@react-three/drei": "10.7.9",
