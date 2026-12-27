@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from './procedural';
+import { buildBlossomWordData } from './helloParticles';
 
 const V = THREE.Vector3;
 type Vec = THREE.Vector3;
@@ -27,7 +28,7 @@ export const GEAR_RING_OUTER_R = 0.555;
 export const GEAR_PLANE_Y = -1.22;
 export const GEAR_THICK = 0.05;
 export const PLANET_AZIMUTHS = [PI / 12, (3 * PI) / 4, (17 * PI) / 12] as const; // 15°, 135°, 255°
-export const LEAD_SCREW_LENGTH = 0.62;
+export const LEAD_SCREW_LENGTH = 0.65;
 export const LEAD_SCREW_LEAD = 0.06;
 export const LEAD_SCREW_BASE_Y = -1.20;
 export const GIMBAL_CENTER_Y = 0.80;
@@ -500,14 +501,14 @@ export function buildActuatorCollarGeometry(): THREE.BufferGeometry {
   }
   parts.push(g.finishNonIndexed());
 
-  // 3 座丝杠滚珠螺母凸台 (15°, 135°, 255°, r = 0.36)
+  // 3 座丝杠滚珠螺母凸台 (15°, 135°, 255°, r = 0.36；高 0.13 确保满行程上下轴承均具正净空零干涉)
   for (const phi of PLANET_AZIMUTHS) {
-    const nut = new THREE.CylinderGeometry(0.042, 0.042, 0.15, 16);
+    const nut = new THREE.CylinderGeometry(0.042, 0.042, 0.13, 16);
     nut.translate(sin(phi) * GEAR_ORBIT_R, 0.0, cos(phi) * GEAR_ORBIT_R);
     parts.push(withFinish(nut, MAT_IRIDIUM, 0.92));
 
     const cap = new THREE.CylinderGeometry(0.048, 0.048, 0.020, 16);
-    cap.translate(sin(phi) * GEAR_ORBIT_R, -0.062, cos(phi) * GEAR_ORBIT_R);
+    cap.translate(sin(phi) * GEAR_ORBIT_R, -0.055, cos(phi) * GEAR_ORBIT_R);
     parts.push(withFinish(cap, MAT_BRONZE, 0.92));
   }
 
@@ -1458,8 +1459,122 @@ export function buildSentientSeedGeometry(): {
 }
 
 /* ============================================================================
- * 子系统 G：4,200 颗旋度流场（Curl-Noise）灵犀花粉光子几何体
+ * 子系统 G：4,200 颗粒子几何体（复用于果冻 Hello → 真实机械花表面塑形 → 外围轻盈星尘）
+ * - aTextPos：圆润可爱 Hello 三维坐标
+ * - aFlowerPos：直接按 18 瓣真实曲率方程 + 铰链矩阵 + 圣核 + 基座轮廓采样的 4,200 个机械花真实表面坐标
+ * - aJellyOffset：动态欠阻尼果冻弹簧位移缓冲（DynamicDrawUsage，零新增 Draw Call）
  * ============================================================================ */
+export function sampleMechanicalFlowerSurface(count = 4200, openness = 0.86): Float32Array {
+  const rnd = mulberry32(20260818);
+  const out = new Float32Array(count * 3);
+
+  // 预计算三层花瓣脊线（与 buildPetalTierGeometries 100% 共享唯一真源）
+  const spines = LOTUS_TIERS.map((spec) => computePetalSpine(spec, 48));
+
+  // 粒子分配：78% 覆盖 18 瓣花冠真实曲面（外层 32%、中层 26%、内层 20%），12% 勾勒中央圣核与万向节，10% 勾勒底座与行星舱轮廓
+  const tierBudgets = [
+    Math.floor(count * 0.32),
+    Math.floor(count * 0.26),
+    Math.floor(count * 0.20),
+  ];
+  const coreBudget = Math.floor(count * 0.12);
+
+  const matRotY = new THREE.Matrix4();
+  const matTransHinge = new THREE.Matrix4();
+  const matRotTilt = new THREE.Matrix4();
+  const matPetal = new THREE.Matrix4();
+
+  let cursor = 0;
+
+  for (let tIdx = 0; tIdx < 3; tIdx++) {
+    const spec = LOTUS_TIERS[tIdx];
+    const spine = spines[tIdx];
+    const budget = tierBudgets[tIdx];
+    const perPetal = Math.floor(budget / spec.count);
+
+    const tierOpen =
+      tIdx === 0
+        ? Math.min(1, Math.max(0, openness * 1.16))
+        : tIdx === 1
+          ? Math.min(1, Math.max(0, (openness - 0.14) / 0.86))
+          : Math.min(1, Math.max(0, (openness - 0.28) / 0.72));
+
+    const tilt = spec.closedAngle + (spec.openAngle - spec.closedAngle) * tierOpen;
+
+    for (let slot = 0; slot < spec.count; slot++) {
+      const az = spec.azimuthOffset + (slot / spec.count) * TAU;
+      matRotY.makeRotationY(az);
+      matTransHinge.makeTranslation(0, spec.hingeY, spec.hingeR);
+      matRotTilt.makeRotationX(tilt);
+      matPetal.copy(matRotY).multiply(matTransHinge).multiply(matRotTilt);
+
+      const nPts = slot === spec.count - 1 ? budget - perPetal * (spec.count - 1) : perPetal;
+      for (let k = 0; k < nPts && cursor < count; k++) {
+        // 35% 强化花瓣轮廓边缘与中脉（让粒子莲花剪影在纯黑空间极具立体雕塑感），65% 均匀铺满瓣面
+        const sIdx = Math.min(spine.length - 1, Math.floor(Math.pow(rnd(), 0.85) * spine.length));
+        const st = spine[sIdx];
+        const rChoice = rnd();
+        let u: number;
+        if (rChoice < 0.24) {
+          u = (rnd() < 0.5 ? -1 : 1) * (0.90 + rnd() * 0.10);
+        } else if (rChoice < 0.35) {
+          u = (rnd() - 0.5) * 0.12;
+        } else {
+          u = (rnd() * 2 - 1) * 0.94;
+        }
+        const zOff = (rnd() < 0.5 ? st.armorThick * 0.65 : -st.crystalThick * 0.35) + (rnd() - 0.5) * 0.015;
+        const pt = evalPetalSurface(st, u, zOff).applyMatrix4(matPetal);
+
+        out[cursor * 3] = pt.x;
+        out[cursor * 3 + 1] = pt.y;
+        out[cursor * 3 + 2] = pt.z;
+        cursor++;
+      }
+    }
+  }
+
+  // 中央双锥圣核 + 三轴万向节环表面采样
+  for (let i = 0; i < coreBudget && cursor < count; i++) {
+    const ang = rnd() * TAU;
+    if (i % 3 === 0) {
+      // 万向节外环
+      const r = GIMBAL_OUTER_R + (rnd() - 0.5) * 0.03;
+      out[cursor * 3] = sin(ang) * r;
+      out[cursor * 3 + 1] = GIMBAL_CENTER_Y + (rnd() - 0.5) * 0.04;
+      out[cursor * 3 + 2] = cos(ang) * r;
+    } else if (i % 3 === 1) {
+      // 万向节内环 (YZ 平面)
+      const r = GIMBAL_INNER_R + (rnd() - 0.5) * 0.025;
+      out[cursor * 3] = (rnd() - 0.5) * 0.035;
+      out[cursor * 3 + 1] = GIMBAL_CENTER_Y + sin(ang) * r;
+      out[cursor * 3 + 2] = cos(ang) * r;
+    } else {
+      // 14 切面双锥圣核表面
+      const u = rnd() * 2 - 1;
+      const h = u * 0.68 * GIMBAL_SEED_SCALE;
+      const r = (1 - Math.abs(u)) * 0.34 * GIMBAL_SEED_SCALE;
+      out[cursor * 3] = sin(ang) * r;
+      out[cursor * 3 + 1] = GIMBAL_CENTER_Y + h;
+      out[cursor * 3 + 2] = cos(ang) * r;
+    }
+    cursor++;
+  }
+
+  // 剩余粒子勾勒下部基座镂空萼壳与行星齿轮舱轮廓
+  while (cursor < count) {
+    const ang = rnd() * TAU;
+    const t = rnd();
+    const y = -0.36 - t * 1.15;
+    const r = (1.06 * (1 - t * 0.56) + 0.06 * sin(t * PI)) * (0.94 + rnd() * 0.08);
+    out[cursor * 3] = sin(ang) * r;
+    out[cursor * 3 + 1] = y;
+    out[cursor * 3 + 2] = cos(ang) * r;
+    cursor++;
+  }
+
+  return out;
+}
+
 export function buildPollenGeometry(count = 4200): THREE.BufferGeometry {
   const rnd = mulberry32(505);
   const pos = new Float32Array(count * 3);
@@ -1475,12 +1590,22 @@ export function buildPollenGeometry(count = 4200): THREE.BufferGeometry {
     warmth[i] = Math.pow(rnd(), 1.25);
   }
 
+  const wordData = buildBlossomWordData(count, { centerY: 0.14, scale: 1.02, depthZ: 0.32 });
+  const flowerPos = sampleMechanicalFlowerSurface(count, 0.86);
+  const jellyOffset = new Float32Array(count * 3);
+
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
   g.setAttribute('aOrbit', new THREE.BufferAttribute(orbit, 1));
   g.setAttribute('aBand', new THREE.BufferAttribute(band, 1));
   g.setAttribute('aWarmth', new THREE.BufferAttribute(warmth, 1));
+  g.setAttribute('aTextPos', new THREE.BufferAttribute(wordData.positions, 3));
+  g.setAttribute('aStrokeProgress', new THREE.BufferAttribute(wordData.strokeProgress, 1));
+  g.setAttribute('aFlowerPos', new THREE.BufferAttribute(flowerPos, 3));
+  const jellyAttr = new THREE.BufferAttribute(jellyOffset, 3);
+  jellyAttr.setUsage(THREE.DynamicDrawUsage);
+  g.setAttribute('aJellyOffset', jellyAttr);
   return g;
 }
 

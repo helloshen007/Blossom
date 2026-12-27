@@ -1,17 +1,70 @@
 export type MineralThemeId = 'ocean' | 'rose' | 'amber';
 
-export type CameraPresetId = 'crown' | 'core' | 'mechanism';
+export type CameraPresetId =
+  | 'crown'
+  | 'core'
+  | 'mechanism'
+  | 'gears'
+  | 'escapement'
+  | 'screws'
+  | 'hydraulics'
+  | 'top'
+  | 'low';
 
 export type ControlMode = 'manual' | 'auto' | 'camera-pending' | 'gesture';
 
+export type VoicePhase = 'off' | 'permission' | 'listening' | 'unsupported' | 'error';
+
+export type VoiceListenMode = 'continuous' | 'ptt';
+
+/** V3 三幕虚实凝结状态机：纯黑果冻 Hello → 粒子塑花 → 扫光凝结实体 → 正常交互 */
+export type IntroPhase = 'hello' | 'morphing' | 'solidifying' | 'done';
+
+export type AssemblyLayout = 'attached' | 'orbital' | 'blueprint';
+
+export type ReassembleStyle = 'sync' | 'sequential';
+
+export type PetalFlightMode = 'attached' | 'floating' | 'flying' | 'orbiting' | 'hovering' | 'inspecting';
+
+export type PetalDirection = 'up' | 'down' | 'left' | 'right' | 'forward' | 'backward';
+
+export type PetalTarget = number | 'all';
+
 export type LifecyclePhase =
-  | 'dormant'     // 静息呼吸
-  | 'symbiotic'   // 灵犀共生追随
-  | 'strum'       // 花琴拨粉微浪
-  | 'charging'    // 捏合发条上弦蓄能
-  | 'resonance'   // 黄金叶脉谐振绽放
-  | 'startled'    // 含羞应激急速锁死
-  | 'peeking';    // 警觉试探重绽
+  | 'dormant'       // 静息稳态
+  | 'dancing'       // 四乐章机械律动
+  | 'symbiotic'     // 灵犀共生追随
+  | 'strum'         // 花琴拨粉微浪
+  | 'charging'      // 捏合发条上弦蓄能
+  | 'resonance'     // 叶脉谐振绽放
+  | 'startled'      // 含羞应激急速锁死
+  | 'peeking'       // 警觉试探重绽
+  | 'disassembled'  // 十八瓣星轨拆解悬浮
+  | 'blueprint';    // 全零部件工程爆炸图
+
+export interface PetalFlightState {
+  id: number;
+  tier: 0 | 1 | 2;
+  slot: number;
+  detached: boolean;
+  detachBlend: number;
+  flightMode: PetalFlightMode;
+  pos: [number, number, number];
+  targetPos: [number, number, number];
+  quat: [number, number, number, number];
+  targetQuat: [number, number, number, number];
+  orbitAngle: number;
+  orbitRadius: number;
+  orbitHeight: number;
+  orbitSpeed: number;
+  selectGlow: number;
+  /** 序列合体延迟倒计时（秒），实现内→中→外约 85ms 错峰锁扣 */
+  reassembleDelaySec: number;
+  /** 标记本轮序列归位是否已触发锁扣声 */
+  latchPlayed: boolean;
+  /** 是否处于翻面检视背面状态 */
+  flipped: boolean;
+}
 
 export interface MineralThemeSpec {
   id: MineralThemeId;
@@ -27,9 +80,9 @@ export interface MineralThemeSpec {
   coreWarm: [number, number, number];
   /** 圣核与边缘冰冷对比色 */
   coreCool: [number, number, number];
-  /** 花粉冷色端 */
+  /** 粒子冷色端（V3 默认冷月白/冰蓝，彻底去黄） */
   pollenCool: [number, number, number];
-  /** 花粉暖色端 */
+  /** 粒子亮色端 */
   pollenWarm: [number, number, number];
   /** 增透膜干涉相位偏移 */
   filmShift: number;
@@ -38,68 +91,69 @@ export interface MineralThemeSpec {
 export const MINERAL_THEMES: Record<MineralThemeId, MineralThemeSpec> = {
   ocean: {
     id: 'ocean',
-    name: '月光',
+    name: '月光蓝',
     subLabel: '冰晶钛金',
-    accentHex: '#8FAECB',
-    accentRgb: '143, 174, 203',
+    accentHex: '#8CB6DC',
+    accentRgb: '140, 182, 220',
     absorption: [2.28, 1.34, 1.04],
-    veinTint: [1.0, 0.82, 0.48],
-    coreWarm: [1.0, 0.78, 0.46],
-    coreCool: [0.46, 0.78, 0.96],
-    pollenCool: [0.56, 0.74, 0.88],
-    pollenWarm: [0.92, 0.68, 0.42],
+    veinTint: [0.84, 0.92, 1.0],
+    coreWarm: [0.90, 0.95, 1.0],
+    coreCool: [0.52, 0.80, 1.0],
+    pollenCool: [0.68, 0.84, 1.0],
+    pollenWarm: [0.94, 0.97, 1.0],
     filmShift: 0.0,
   },
   rose: {
     id: 'rose',
-    name: '暮光',
-    subLabel: '紫晶暗铱',
-    accentHex: '#C59BB8',
-    accentRgb: '197, 155, 184',
-    absorption: [1.26, 2.16, 1.38],
-    veinTint: [0.96, 0.74, 0.82],
-    coreWarm: [0.98, 0.74, 0.78],
-    coreCool: [0.64, 0.66, 0.94],
-    pollenCool: [0.68, 0.66, 0.90],
-    pollenWarm: [0.94, 0.72, 0.78],
-    filmShift: 1.15,
+    name: '星云粉',
+    subLabel: '烟熏玫瑰晶',
+    accentHex: '#CDA4BE',
+    accentRgb: '205, 164, 190',
+    absorption: [1.18, 2.08, 1.48],
+    veinTint: [0.98, 0.82, 0.88],
+    coreWarm: [0.98, 0.78, 0.84],
+    coreCool: [0.76, 0.68, 0.96],
+    pollenCool: [0.80, 0.74, 0.96],
+    pollenWarm: [0.97, 0.86, 0.93],
+    filmShift: 0.34,
   },
   amber: {
     id: 'amber',
-    name: '晨曦',
-    subLabel: '曜金青铜',
-    accentHex: '#E2A265',
-    accentRgb: '226, 162, 101',
-    absorption: [0.78, 1.44, 2.95],
-    veinTint: [1.10, 0.84, 0.40],
-    coreWarm: [1.08, 0.78, 0.36],
-    coreCool: [0.82, 0.76, 0.56],
-    pollenCool: [0.82, 0.78, 0.62],
-    pollenWarm: [1.02, 0.76, 0.36],
-    filmShift: 2.35,
+    name: '琥珀金',
+    subLabel: '古金黄晶',
+    accentHex: '#DFB172',
+    accentRgb: '223, 177, 114',
+    absorption: [1.06, 1.56, 2.52],
+    veinTint: [1.0, 0.88, 0.56],
+    coreWarm: [1.0, 0.84, 0.48],
+    coreCool: [0.94, 0.72, 0.44],
+    pollenCool: [0.86, 0.75, 0.52],
+    pollenWarm: [1.0, 0.90, 0.64],
+    filmShift: 0.68,
   },
 };
 
 export interface HandTelemetry {
   detected: boolean;
+  /** 0..1 归一化手掌张开度 */
   openness: number;
-  /** 归一化画面掌心坐标 (-1..+1, x 已做镜像翻转对齐屏幕左右) */
+  /** 掌心归一化屏幕坐标 (-1..+1) */
   palmNdcX: number;
   palmNdcY: number;
-  /** 归一化食指尖坐标 (-1..+1) */
+  /** 食指指尖归一化屏幕坐标 (-1..+1)，用于三维粒子拨动与花瓣微倾 */
   indexNdcX: number;
   indexNdcY: number;
-  /** 手掌法线俯仰与侧倾角（驱动三轴万向节凝视） */
+  /** 手掌三维俯仰与滚转角（驱动万向节圣核凝视追随） */
   palmPitch: number;
   palmRoll: number;
-  /** 👌 正交精准捏合态（拇食捏合且中/无名指舒展） */
+  /** 拇指-食指正交捏合发条蓄能状态 */
   isPinching: boolean;
   pinchStrength: number;
-  /** 整掌突刺膨胀速率（> 阈值触发含羞护核） */
+  /** 手掌突然前扑突刺速率（触发含羞应激护核） */
   lungeRate: number;
   isStartleTriggered: boolean;
-  /** 横向挥手速度（注入旋转角动量） */
+  /** 横向挥手角动量（注入圣柜惯性自旋） */
   swipeVelocityX: number;
-  /** 最近一次推理耗时 ms */
+  /** 识别耗时 ms */
   latencyMs: number;
 }

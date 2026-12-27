@@ -1,59 +1,146 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { HandControlHandle } from '../gesture/useHandControl';
-import { liveTelemetry, useBlossomStore } from '../store/useBlossomStore';
+import { useBlossomStore } from '../store/useBlossomStore';
 import {
   MINERAL_THEMES,
   type CameraPresetId,
-  type LifecyclePhase,
   type MineralThemeId,
+  type PetalDirection,
 } from '../types/blossom';
 import { soundEngine } from '../utils/soundEngine';
+import type { VoiceControlHandle } from '../voice/useVoiceControl';
+import { formatPetalTargetLabel } from '../voice/voiceCommands';
 
-const LIFECYCLE_LABELS: Record<LifecyclePhase, string> = {
-  dormant: '静息呼吸 · NYCTINASTY',
-  symbiotic: '灵犀凝视 · SYMBIOTIC GAZE',
-  strum: '花琴微浪 · COROLLA STRUM',
-  charging: '发条上弦 · MAINSPRING WINDING',
-  resonance: '叶脉谐振 · HARMONIC PULSE',
-  startled: '应激护核 · ARMOR SHIELD',
-  peeking: '试探重绽 · CAUTIOUS PEEK',
-};
-
-const CAMERA_PRESET_ITEMS: { id: CameraPresetId; label: string }[] = [
-  { id: 'crown', label: '花冠全景' },
-  { id: 'core', label: '万向圣核' },
-  { id: 'mechanism', label: '行星传动舱' },
+const CAMERA_PRESETS: { id: CameraPresetId; label: string }[] = [
+  { id: 'crown', label: '全景' },
+  { id: 'core', label: '看花心' },
+  { id: 'mechanism', label: '看机芯' },
+  { id: 'gears', label: '看齿轮' },
+  { id: 'escapement', label: '看擒纵' },
+  { id: 'screws', label: '看丝杠' },
+  { id: 'hydraulics', label: '看液压杆' },
+  { id: 'top', label: '俯视' },
+  { id: 'low', label: '仰视' },
 ];
 
 const THEME_ORDER: MineralThemeId[] = ['ocean', 'rose', 'amber'];
 
-export function BlossomHud({ handControl }: { handControl: HandControlHandle }) {
+const TIER_ROWS: { label: string; ids: number[] }[] = [
+  { label: '外层', ids: [0, 1, 2, 3, 4, 5] },
+  { label: '中层', ids: [6, 7, 8, 9, 10, 11] },
+  { label: '内层', ids: [12, 13, 14, 15, 16, 17] },
+];
+
+const FLIGHT_DIRS: { dir: PetalDirection; label: string }[] = [
+  { dir: 'up', label: '上' },
+  { dir: 'down', label: '下' },
+  { dir: 'left', label: '左' },
+  { dir: 'right', label: '右' },
+  { dir: 'forward', label: '前' },
+  { dir: 'backward', label: '后' },
+];
+
+export function BlossomHud({
+  handControl,
+  voiceControl,
+}: {
+  handControl: HandControlHandle;
+  voiceControl: VoiceControlHandle;
+}) {
+  const introPhase = useBlossomStore((s) => s.introPhase);
+  const introWriteReady = useBlossomStore((s) => s.introWriteReady);
+  const introMessage = useBlossomStore((s) => s.introMessage);
+
   const uiOpenness = useBlossomStore((s) => s.uiOpenness);
-  const mode = useBlossomStore((s) => s.mode);
-  const autoBloom = useBlossomStore((s) => s.autoBloom);
+  const danceMode = useBlossomStore((s) => s.danceMode);
   const theme = useBlossomStore((s) => s.theme);
   const cameraPreset = useBlossomStore((s) => s.cameraPreset);
   const cutaway = useBlossomStore((s) => s.cutaway);
   const soundEnabled = useBlossomStore((s) => s.soundEnabled);
   const pureView = useBlossomStore((s) => s.pureView);
-  const lifecycle = useBlossomStore((s) => s.lifecycle);
-  const fpsDisplay = useBlossomStore((s) => s.fpsDisplay);
   const cameraPhase = useBlossomStore((s) => s.cameraPhase);
   const cameraMessage = useBlossomStore((s) => s.cameraMessage);
   const handDetected = useBlossomStore((s) => s.handDetected);
   const handOpennessDisplay = useBlossomStore((s) => s.handOpennessDisplay);
 
+  const motionSpeedScale = useBlossomStore((s) => s.motionSpeedScale);
+  const disassembled = useBlossomStore((s) => s.disassembled);
+  const assemblyLayout = useBlossomStore((s) => s.assemblyLayout);
+  const selectedPetal = useBlossomStore((s) => s.selectedPetal);
+  const followPetalId = useBlossomStore((s) => s.followPetalId);
+  const undoDepth = useBlossomStore((s) => s.undoDepth);
+
+  const voicePhase = useBlossomStore((s) => s.voicePhase);
+  const voiceMessage = useBlossomStore((s) => s.voiceMessage);
+  const voiceTranscript = useBlossomStore((s) => s.voiceTranscript);
+  const voiceActionBadge = useBlossomStore((s) => s.voiceActionBadge);
+  const voiceEchoSeq = useBlossomStore((s) => s.voiceEchoSeq);
+  const commandDrawerOpen = useBlossomStore((s) => s.commandDrawerOpen);
+
+  const awakenMechanicalFlower = useBlossomStore((s) => s.awakenMechanicalFlower);
+  const skipIntro = useBlossomStore((s) => s.skipIntro);
+  const replayIntro = useBlossomStore((s) => s.replayIntro);
   const setOpennessUnified = useBlossomStore((s) => s.setOpennessUnified);
-  const setAutoBloom = useBlossomStore((s) => s.setAutoBloom);
+  const setDanceMode = useBlossomStore((s) => s.setDanceMode);
+  const emergencyStop = useBlossomStore((s) => s.emergencyStop);
   const setTheme = useBlossomStore((s) => s.setTheme);
   const setCameraPreset = useBlossomStore((s) => s.setCameraPreset);
   const resetCameraOrbit = useBlossomStore((s) => s.resetCameraOrbit);
   const setCutaway = useBlossomStore((s) => s.setCutaway);
   const setSoundEnabled = useBlossomStore((s) => s.setSoundEnabled);
   const setPureView = useBlossomStore((s) => s.setPureView);
-  const setChargingInput = useBlossomStore((s) => s.setChargingInput);
+  const setCommandDrawerOpen = useBlossomStore((s) => s.setCommandDrawerOpen);
+  const setMotionSpeedScale = useBlossomStore((s) => s.setMotionSpeedScale);
+  const setExplodedBlueprint = useBlossomStore((s) => s.setExplodedBlueprint);
+  const disassemblePetals = useBlossomStore((s) => s.disassemblePetals);
+  const reassemblePetals = useBlossomStore((s) => s.reassemblePetals);
+  const selectPetal = useBlossomStore((s) => s.selectPetal);
+  const flyPetal = useBlossomStore((s) => s.flyPetal);
+  const inspectPetal = useBlossomStore((s) => s.inspectPetal);
+  const followPetal = useBlossomStore((s) => s.followPetal);
+  const undoLastAction = useBlossomStore((s) => s.undoLastAction);
 
-  // 同步主题强调色 CSS 变量与声音引擎开关
+  const [echoVisible, setEchoVisible] = useState(false);
+
+  const handleAwaken = useCallback(() => {
+    setSoundEnabled(true);
+    soundEngine.setEnabled(true);
+    awakenMechanicalFlower();
+  }, [awakenMechanicalFlower, setSoundEnabled]);
+
+  const handleReplay = useCallback(() => {
+    if (voiceControl.listening) voiceControl.stop('重播开场，已关闭语音控制。');
+    if (handControl.running) handControl.stop('重播开场，已关闭手势控制。');
+    replayIntro();
+  }, [handControl, replayIntro, voiceControl]);
+
+  const handleToggleCamera = useCallback(() => {
+    if (handControl.running || cameraPhase === 'permission' || cameraPhase === 'loading') {
+      handControl.stop('手势控制已关闭。');
+    } else {
+      handControl.start();
+    }
+  }, [cameraPhase, handControl]);
+
+  const handleToggleDisassembly = useCallback(() => {
+    if (disassembled || assemblyLayout !== 'attached') {
+      reassemblePetals('all', 'sequential');
+    } else {
+      setExplodedBlueprint();
+    }
+  }, [assemblyLayout, disassembled, reassemblePetals, setExplodedBlueprint]);
+
+  const handleEmergencyStop = useCallback(() => {
+    emergencyStop();
+  }, [emergencyStop]);
+
+  useEffect(() => {
+    if (voiceEchoSeq === 0) return;
+    setEchoVisible(true);
+    const timer = window.setTimeout(() => setEchoVisible(false), 2800);
+    return () => window.clearTimeout(timer);
+  }, [voiceEchoSeq]);
+
   useEffect(() => {
     const spec = MINERAL_THEMES[theme];
     document.documentElement.style.setProperty('--accent', spec.accentHex);
@@ -64,7 +151,6 @@ export function BlossomHud({ handControl }: { handControl: HandControlHandle }) 
     soundEngine.setEnabled(soundEnabled);
   }, [soundEnabled]);
 
-  // 全局键盘无障碍与快捷键：V 切换纯净画面，Esc 退出纯净画面，Space 按住上弦蓄能、松开谐振绽放，R 复位视角
   useEffect(() => {
     const isInteractiveTag = (el: EventTarget | null) => {
       const tag = (el as HTMLElement | null)?.tagName;
@@ -72,308 +158,448 @@ export function BlossomHud({ handControl }: { handControl: HandControlHandle }) 
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Escape' && useBlossomStore.getState().pureView) {
-        useBlossomStore.getState().setPureView(false);
+      const st = useBlossomStore.getState();
+      if (st.introPhase === 'hello' && (e.code === 'Enter' || e.code === 'Space')) {
+        e.preventDefault();
+        handleAwaken();
+        return;
+      }
+      if (st.introPhase !== 'done') {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          skipIntro();
+        }
         return;
       }
       if (isInteractiveTag(e.target)) return;
-
       if (e.code === 'KeyV') {
         e.preventDefault();
-        useBlossomStore.getState().setPureView(!useBlossomStore.getState().pureView);
-      } else if (e.code === 'KeyR') {
+        setPureView(!st.pureView);
+      } else if (e.code === 'Escape') {
+        if (st.pureView) setPureView(false);
+        else if (st.commandDrawerOpen) setCommandDrawerOpen(false);
+      } else if (e.code === 'Space') {
         e.preventDefault();
-        useBlossomStore.getState().resetCameraOrbit();
-      } else if (e.code === 'KeyC') {
-        e.preventDefault();
-        useBlossomStore.getState().setCutaway(!useBlossomStore.getState().cutaway);
-      } else if (e.code === 'Space' && !e.repeat) {
-        e.preventDefault();
-        useBlossomStore.getState().setChargingInput(true);
-      }
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space') {
-        useBlossomStore.getState().setChargingInput(false);
+        setDanceMode(!st.danceMode);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-    };
-  }, [setChargingInput]);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleAwaken, setCommandDrawerOpen, setDanceMode, setPureView, skipIntro]);
 
   const cameraActive = cameraPhase !== 'off' && cameraPhase !== 'error';
+  const voiceListening = voicePhase === 'listening' || voicePhase === 'permission';
 
-  return (
-    <>
-      {pureView ? (
+  // 开场三幕覆盖层（无麦克风/摄像头弹窗，极简高级）
+  if (introPhase !== 'done') {
+    return (
+      <div className="hud-root intro-stage" aria-label="Blossom 开场">
+        <div className="intro-top-bar">
+          <span className="brand-wordmark">BLOSSOM</span>
+          <button type="button" className="intro-skip-btn" onClick={skipIntro}>
+            跳过
+          </button>
+        </div>
+
+        <div className="intro-bottom-dock">
+          {introPhase === 'hello' ? (
+            <div className={`intro-cta-wrap ${introWriteReady ? 'ready' : 'writing'}`}>
+              <p className="intro-hint">轻滑拨动粒子</p>
+              <button type="button" className="intro-awaken-btn" onClick={handleAwaken}>
+                <span className="intro-awaken-dot" />
+                <span>唤醒机械花</span>
+              </button>
+            </div>
+          ) : (
+            <p className="intro-hint intro-hint-transition">{introMessage}</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // 纯净视图（仅右下角保留极低透明度恢复按钮，不破坏纯净画面）
+  if (pureView) {
+    return (
+      <div className="hud-root pure-stage">
         <button
           type="button"
-          className="pure-exit-pill"
+          className="pure-restore-btn"
           onClick={() => setPureView(false)}
-          aria-label="退出纯净观赏模式"
+          aria-label="显示界面"
         >
-          退出纯净视图 · ESC
+          显示界面
         </button>
-      ) : null}
+      </div>
+    );
+  }
 
-      <div className={`hud-layer ${pureView ? 'is-hidden' : ''}`} aria-hidden={pureView}>
-        {/* 顶部极简无框光学状态眉栏 */}
-        <header className="hud-topbar">
-          <div className="brand-cluster">
-            <span className="brand-sigil" aria-hidden="true">
-              ◇
-            </span>
-            <div className="brand-titles">
-              <h1>灵犀绽放</h1>
-              <span className="brand-sub">BLOSSOM · 18-PETAL MECHANICAL LOTUS RELIQUARY</span>
-            </div>
-            <span className="telemetry-pill" data-phase={lifecycle}>
-              <i className="pulse-dot" />
-              <span>{LIFECYCLE_LABELS[lifecycle]}</span>
-            </span>
+  return (
+    <div className="hud-root" aria-label="Blossom 控制界面">
+      {/* 顶部极简双栏：左上仅 BLOSSOM，右上 律动 + 声音 + 设置 3 枚极简图标 */}
+      <header className="v3-topbar">
+        <button
+          type="button"
+          className="brand-wordmark brand-btn"
+          onClick={resetCameraOrbit}
+          title="点击回到全景视角"
+        >
+          BLOSSOM
+        </button>
+
+        <div className="v3-top-icons">
+          <button
+            type="button"
+            className={`icon-circle-btn ${danceMode ? 'active dance-active' : ''}`}
+            onClick={() => setDanceMode(!danceMode)}
+            aria-label={danceMode ? '停止律动' : '开启律动'}
+            aria-pressed={danceMode}
+            title={danceMode ? '律动舞动中（点击平滑停止）' : '开启四乐章机械律动'}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0" />
+              <path d="M6 7.5c1.5-2 3-2 4.5 0" opacity="0.65" />
+              <path d="M13.5 16.5c1.5 2 3 2 4.5 0" opacity="0.65" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            className={`icon-circle-btn ${soundEnabled ? 'active' : ''}`}
+            onClick={() => setSoundEnabled(!soundEnabled)}
+            aria-label={soundEnabled ? '关闭声音' : '开启声音'}
+            title={soundEnabled ? '声音已开启' : '声音已静音'}
+          >
+            {soundEnabled ? (
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+            ) : (
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <line x1="23" y1="9" x2="17" y2="15" />
+                <line x1="17" y1="9" x2="23" y2="15" />
+              </svg>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`icon-circle-btn ${commandDrawerOpen ? 'active' : ''}`}
+            onClick={() => setCommandDrawerOpen(!commandDrawerOpen)}
+            aria-label="打开设置"
+            title="设置与进阶控制"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      {/* 单层紧凑设置抽屉（点击右上角 ⚙ 展开） */}
+      {commandDrawerOpen && (
+        <aside className="v3-drawer" aria-label="设置抽屉">
+          <div className="drawer-header">
+            <span className="drawer-title">控制与设置</span>
+            <button
+              type="button"
+              className="drawer-close"
+              onClick={() => setCommandDrawerOpen(false)}
+              aria-label="关闭设置"
+            >
+              ×
+            </button>
           </div>
 
-          <nav className="optics-bar" aria-label="机位与机械检视控制">
-            <div className="segmented-optics" role="group" aria-label="观察机位预设">
-              {CAMERA_PRESET_ITEMS.map((item) => (
+          {/* 1. 开合与律动 */}
+          <section className="drawer-section">
+            <div className="drawer-row-between">
+              <span className="drawer-label">花冠开度</span>
+              <span className="drawer-value">{Math.round(uiOpenness * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              className="v3-slider"
+              min={0}
+              max={1}
+              step={0.01}
+              value={uiOpenness}
+              onChange={(e) => setOpennessUnified(Number(e.target.value), { manual: true })}
+              aria-label="花冠开度"
+            />
+            <div className="drawer-row-between" style={{ marginTop: 10 }}>
+              <span className="drawer-label">运转速度</span>
+              <span className="drawer-value">{motionSpeedScale.toFixed(2)}×</span>
+            </div>
+            <input
+              type="range"
+              className="v3-slider"
+              min={0.25}
+              max={3.0}
+              step={0.05}
+              value={motionSpeedScale}
+              onChange={(e) => setMotionSpeedScale(Number(e.target.value))}
+              aria-label="运转速度"
+            />
+            <div className="drawer-chip-row" style={{ marginTop: 8 }}>
+              <button type="button" className="drawer-chip" onClick={handleEmergencyStop}>
+                定格急停
+              </button>
+              <button
+                type="button"
+                className={`drawer-chip ${cutaway ? 'active' : ''}`}
+                onClick={() => setCutaway(!cutaway)}
+              >
+                透视外壳
+              </button>
+            </div>
+          </section>
+
+          {/* 2. 外观配色 */}
+          <section className="drawer-section">
+            <span className="drawer-label">外观配色</span>
+            <div className="drawer-chip-row">
+              {THEME_ORDER.map((id) => {
+                const spec = MINERAL_THEMES[id];
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`drawer-chip ${theme === id ? 'active' : ''}`}
+                    onClick={() => setTheme(id)}
+                  >
+                    <span className="theme-dot" style={{ background: spec.accentHex }} />
+                    <span>{spec.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 3. 内部视角（9 机位直白中文） */}
+          <section className="drawer-section">
+            <span className="drawer-label">内部视角</span>
+            <div className="drawer-grid-3">
+              {CAMERA_PRESETS.map((p) => (
                 <button
-                  key={item.id}
+                  key={p.id}
                   type="button"
-                  className={`optic-btn ${cameraPreset === item.id ? 'is-active' : ''}`}
-                  aria-pressed={cameraPreset === item.id}
-                  onClick={() => setCameraPreset(item.id)}
+                  className={`drawer-chip ${cameraPreset === p.id && followPetalId === null ? 'active' : ''}`}
+                  onClick={() => setCameraPreset(p.id)}
                 >
-                  {item.label}
+                  {p.label}
                 </button>
               ))}
             </div>
+          </section>
 
-            <button
-              type="button"
-              className={`optic-btn ${cutaway ? 'is-active' : ''}`}
-              aria-pressed={cutaway}
-              onClick={() => setCutaway(!cutaway)}
-              title="屏幕空间点阵透视下部传动暗腔 (快捷键 C)"
-            >
-              传动透视
-            </button>
-
-            <button
-              type="button"
-              className={`optic-btn ${soundEnabled ? 'is-active' : ''}`}
-              aria-pressed={soundEnabled}
-              onClick={() => setSoundEnabled(!soundEnabled)}
-              title="开启/关闭实时齿轮棘轮与十八瓣冰晶泛音声景"
-            >
-              {soundEnabled ? '晶振声景 · 开' : '晶振声景'}
-            </button>
-
-            <button
-              type="button"
-              className="optic-btn"
-              onClick={resetCameraOrbit}
-              title="复位相机环绕视角 (快捷键 R)"
-            >
-              复位
-            </button>
-
-            <button
-              type="button"
-              className="optic-btn"
-              onClick={() => setPureView(true)}
-              title="隐藏全部界面控件进入纯净观赏态 (快捷键 V)"
-            >
-              纯净 · V
-            </button>
-          </nav>
-        </header>
-
-        {/* 左下微光操作轻提示（极低存在感，引导首次访客发现多维物理交互） */}
-        <aside className="whisper-guide" aria-label="交互引导">
-          <span>拖拽环视 360°</span>
-          <i>·</i>
-          <span>掠过花冠拨动 18 瓣与花粉</span>
-          <i>·</i>
-          <span>长按花心或空格上弦谐振</span>
-          <i>·</i>
-          <span>双击花甲触发应激护核</span>
-        </aside>
-
-        {/* 底部无框微磨砂光学控制坞 + 右侧紧凑本地手势取景器 */}
-        <footer className="hud-bottom">
-          <section className="dock-controls" aria-label="机械莲华主控刻度台">
-            {/* 1. 开合度精密游标滑尺 */}
-            <div className="aperture-block">
-              <div className="aperture-header">
-                <label htmlFor="openness-slider">
-                  花冠开度 <span className="en-micro">APERTURE</span>
-                </label>
-                <div className="aperture-meta">
-                  <span className="mode-tag">
-                    {mode === 'gesture'
-                      ? '手势实时驱动'
-                      : mode === 'auto'
-                        ? '16s 自动呼吸'
-                        : '游标直控'}
-                  </span>
-                  <output id="openness-value" htmlFor="openness-slider">
-                    {uiOpenness.toFixed(2)}
-                  </output>
-                </div>
-              </div>
-              <input
-                id="openness-slider"
-                type="range"
-                min={0}
-                max={1}
-                step={0.001}
-                value={uiOpenness}
-                style={{ '--open-pct': `${(uiOpenness * 100).toFixed(1)}%` } as React.CSSProperties}
-                aria-valuetext={`花冠开度 ${uiOpenness.toFixed(2)}`}
-                onChange={(e) => setOpennessUnified(Number(e.currentTarget.value), { manual: true })}
-              />
-              <div className="scale-ticks" aria-hidden="true">
-                <span>0.00 闭合尖拱</span>
-                <span>MOVE SLOWLY · LET IT BLOOM</span>
-                <span>1.00 十八瓣盛放</span>
-              </div>
+          {/* 4. 结构拆解与单瓣控制 */}
+          <section className="drawer-section">
+            <div className="drawer-row-between">
+              <span className="drawer-label">结构与花瓣</span>
+              <span className="drawer-value">
+                {selectedPetal !== null ? formatPetalTargetLabel(selectedPetal) : '未指定'}
+              </span>
             </div>
-
-            <div className="dock-divider" aria-hidden="true" />
-
-            {/* 2. 自动呼吸与脉冲上弦触发 */}
-            <div className="rhythm-block">
-              <label className="switch-row" htmlFor="auto-bloom-switch">
-                <div>
-                  <span className="ctl-title">自动开合</span>
-                  <span className="ctl-sub">16 秒感夜呼吸节律</span>
-                </div>
-                <input
-                  id="auto-bloom-switch"
-                  type="checkbox"
-                  role="switch"
-                  checked={autoBloom}
-                  aria-label="自动开合"
-                  onChange={(e) => setAutoBloom(e.currentTarget.checked)}
-                />
-              </label>
-
+            <div className="drawer-chip-row">
               <button
                 type="button"
-                className="harmonic-trigger"
-                onPointerDown={() => setChargingInput(true)}
-                onPointerUp={() => setChargingInput(false)}
-                onPointerLeave={() => {
-                  if (liveTelemetry.isChargingInput) setChargingInput(false);
-                }}
+                className={`drawer-chip ${assemblyLayout === 'blueprint' ? 'active' : ''}`}
+                onClick={setExplodedBlueprint}
               >
-                按住上弦 · 松开叶脉谐振
+                工程爆炸图
+              </button>
+              <button
+                type="button"
+                className={`drawer-chip ${assemblyLayout === 'orbital' ? 'active' : ''}`}
+                onClick={() => disassemblePetals('all')}
+              >
+                星轨散开
+              </button>
+              <button
+                type="button"
+                className="drawer-chip"
+                onClick={() => reassemblePetals('all', 'sequential')}
+              >
+                序列合体
+              </button>
+              <button
+                type="button"
+                className="drawer-chip"
+                disabled={undoDepth === 0}
+                onClick={undoLastAction}
+              >
+                撤销
               </button>
             </div>
 
-            <div className="dock-divider" aria-hidden="true" />
-
-            {/* 3. 三大物理矿物光学主题 */}
-            <fieldset className="mineral-block">
-              <legend>
-                矿物光学 <span className="en-micro">MINERAL OPTICS</span>
-              </legend>
-              <div className="mineral-swatches">
-                {THEME_ORDER.map((id) => {
-                  const item = MINERAL_THEMES[id];
-                  const active = theme === id;
-                  return (
+            <div className="petal-mini-grid">
+              {TIER_ROWS.map((row) => (
+                <div key={row.label} className="petal-mini-row">
+                  <span className="petal-row-tag">{row.label}</span>
+                  {row.ids.map((id) => (
                     <button
                       key={id}
                       type="button"
-                      data-palette={id}
-                      className={`mineral-btn ${active ? 'is-selected' : ''}`}
-                      aria-pressed={active}
-                      aria-label={`${item.name} · ${item.subLabel}`}
-                      onClick={() => setTheme(id)}
+                      className={`petal-num-btn ${selectedPetal === id ? 'active' : ''}`}
+                      onClick={() => selectPetal(selectedPetal === id ? null : id)}
                     >
-                      <span className={`mineral-dot dot-${id}`} />
-                      <span className="mineral-text">
-                        <strong>{item.name}</strong>
-                        <small>{item.subLabel}</small>
-                      </span>
+                      {id + 1}
                     </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-          </section>
-
-          {/* 右下本地离线手势取景器（严格点击后才申请权限，绝不自动弹窗） */}
-          <section className="finder-module" aria-labelledby="finder-title">
-            <div className="finder-screen">
-              <video
-                ref={handControl.videoRef}
-                id="camera-video"
-                autoPlay
-                muted
-                playsInline
-                hidden={!cameraActive}
-                aria-label="本地摄像头镜像手势取景"
-              />
-              <canvas
-                ref={handControl.overlayRef}
-                id="hand-overlay"
-                hidden={!cameraActive || !handDetected}
-                aria-hidden="true"
-              />
-              {!cameraActive ? (
-                <div className="finder-idle" id="camera-placeholder">
-                  <span>LOCAL OPTICS</span>
-                  <small>仅本机识别 · 零上传</small>
+                  ))}
                 </div>
-              ) : null}
-              <span className="finder-badge">
-                {fpsDisplay} FPS
-              </span>
+              ))}
             </div>
 
-            <div className="finder-body">
-              <div className="finder-top">
-                <h2 id="finder-title">掌心灵犀感应</h2>
-                <span className="finder-readout">
-                  {handOpennessDisplay !== null ? handOpennessDisplay.toFixed(2) : '—'}
-                </span>
-              </div>
-              <p
-                id="camera-status"
-                className="finder-status"
-                data-state={cameraPhase}
-                role="status"
-                aria-live="polite"
-              >
-                {cameraMessage}
-              </p>
-              <div className="finder-actions">
+            <div className="drawer-chip-row" style={{ marginTop: 6 }}>
+              {FLIGHT_DIRS.map((d) => (
                 <button
-                  id="camera-toggle"
+                  key={d.dir}
                   type="button"
-                  className={`finder-btn ${cameraActive ? 'is-running' : ''}`}
-                  aria-pressed={cameraActive}
-                  onClick={() => (cameraActive ? handControl.stop() : handControl.start())}
+                  className="drawer-chip compact"
+                  onClick={() => flyPetal(d.dir, selectedPetal ?? undefined)}
                 >
-                  {cameraPhase === 'permission' || cameraPhase === 'loading'
-                    ? '取消唤醒'
-                    : cameraActive
-                      ? '关闭摄像头'
-                      : '开启手势感应'}
+                  {d.label}
                 </button>
-              </div>
+              ))}
+              <button
+                type="button"
+                className="drawer-chip compact"
+                onClick={() => inspectPetal(selectedPetal ?? undefined, true)}
+              >
+                翻面看
+              </button>
+              <button
+                type="button"
+                className={`drawer-chip compact ${followPetalId !== null ? 'active' : ''}`}
+                onClick={() =>
+                  followPetal(
+                    followPetalId !== null
+                      ? null
+                      : typeof selectedPetal === 'number'
+                        ? selectedPetal
+                        : 0,
+                  )
+                }
+              >
+                {followPetalId !== null ? '取消跟拍' : '跟拍'}
+              </button>
             </div>
           </section>
-        </footer>
+
+          {/* 5. 体验操作 */}
+          <section className="drawer-section drawer-footer-actions">
+            <button
+              type="button"
+              className="drawer-chip"
+              onPointerDown={() => voiceControl.startPtt()}
+              onPointerUp={() => voiceControl.stopPtt()}
+              onPointerLeave={() => voiceControl.stopPtt()}
+              onPointerCancel={() => voiceControl.stopPtt()}
+              title="按住说出指令，松开自动执行"
+            >
+              按住说话
+            </button>
+            <button type="button" className="drawer-chip" onClick={handleReplay}>
+              重播开场
+            </button>
+            <button type="button" className="drawer-chip" onClick={() => setPureView(true)}>
+              隐藏界面
+            </button>
+            <button type="button" className="drawer-chip" onClick={resetCameraOrbit}>
+              重置视角
+            </button>
+          </section>
+        </aside>
+      )}
+
+      {/* 迷你悬浮摄像头预览（仅开启手势控制时显示，默认彻底隐藏，绝不出现永久黑框） */}
+      <div
+        className={`v3-camera-pip ${cameraActive ? 'visible' : 'hidden'}`}
+        aria-hidden={!cameraActive}
+      >
+        <div className="pip-video-wrap">
+          <video ref={handControl.videoRef} className="pip-video" muted playsInline />
+          <canvas ref={handControl.overlayRef} className="pip-overlay" width={200} height={150} />
+          <button
+            type="button"
+            className="pip-close"
+            onClick={() => handControl.stop('手势控制已关闭。')}
+            aria-label="关闭手势控制"
+          >
+            ×
+          </button>
+        </div>
+        <div className="pip-status">
+          <span className={`status-dot ${handDetected ? 'live' : ''}`} />
+          <span>
+            {handDetected && handOpennessDisplay !== null
+              ? `手掌开度 ${Math.round(handOpennessDisplay * 100)}%`
+              : cameraPhase === 'loading'
+                ? '正在加载本地模型…'
+                : cameraPhase === 'permission'
+                  ? '等待摄像头授权…'
+                  : '请将手掌置于镜头前'}
+          </span>
+        </div>
       </div>
-    </>
+
+      {/* 底部居中：唯一悬浮毛玻璃胶囊（3 枚直白中文主按钮） + 上方轻柔语音实时反馈 */}
+      <div className="v3-bottom-dock">
+        {(echoVisible || voiceListening || voicePhase === 'error' || cameraPhase === 'error') && (
+          <div className="v3-feedback-pill" role="status" aria-live="polite">
+            {echoVisible && voiceActionBadge ? (
+              <>
+                {voiceTranscript && <span className="fb-quote">“{voiceTranscript}”</span>}
+                <span className="fb-badge">{voiceActionBadge}</span>
+              </>
+            ) : voiceListening ? (
+              <span className="fb-live">
+                <span className="status-dot live" />
+                {voiceTranscript ? `“${voiceTranscript}”` : voiceMessage}
+              </span>
+            ) : voicePhase === 'error' ? (
+              <span className="fb-warn">{voiceMessage}</span>
+            ) : (
+              <span className="fb-warn">{cameraMessage}</span>
+            )}
+          </div>
+        )}
+
+        <nav className="v3-capsule" aria-label="核心功能">
+          <button
+            type="button"
+            className={`capsule-btn ${cameraActive ? 'active' : ''}`}
+            onClick={handleToggleCamera}
+          >
+            <span className={`capsule-dot ${cameraActive ? 'live' : ''}`} />
+            <span>手势控制</span>
+          </button>
+
+          <button
+            type="button"
+            className={`capsule-btn ${voiceListening ? 'active' : ''}`}
+            onClick={voiceControl.toggle}
+            title="点击开关语音控制（支持自然中文口令）"
+          >
+            <span className={`capsule-dot ${voiceListening ? 'listening' : ''}`} />
+            <span>{voiceListening ? '正在聆听' : '语音控制'}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`capsule-btn ${disassembled ? 'active' : ''}`}
+            onClick={handleToggleDisassembly}
+          >
+            <span>{disassembled ? '序列合体' : '结构拆解'}</span>
+          </button>
+        </nav>
+      </div>
+    </div>
   );
 }

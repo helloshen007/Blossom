@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   createFrostedCrystalTexture,
@@ -13,7 +13,7 @@ import {
   volumetricSeedFragment,
   volumetricSeedVertex,
 } from '../shaders/lotusReliquaryShaders';
-import { liveTelemetry, useBlossomStore } from '../store/useBlossomStore';
+import { PETAL_SAFE_BOUNDS, liveTelemetry, useBlossomStore } from '../store/useBlossomStore';
 import { MINERAL_THEMES } from '../types/blossom';
 import { createLotusCosmicIBL, KEY_LIGHT_DIR, SKY_RIM_DIR } from '../utils/lotusEnvMap';
 import {
@@ -53,6 +53,15 @@ import {
   buildSentientSeedGeometry,
   buildSpurGear,
 } from '../utils/lotusReliquaryBuilder';
+import {
+  DANCE_DEFAULT_BPM,
+  DANCE_SAFE_MICRO_SCALE,
+  DANCE_SMOOTH_EXIT_SEC,
+  createDanceFrameSignal,
+  evaluateDanceChoreography,
+  type DanceDriverInput,
+} from '../utils/danceChoreography';
+import { createJellyPhysics, resetJellyPhysics, stepJellyPhysics } from '../utils/helloParticles';
 import { soundEngine } from '../utils/soundEngine';
 
 const { damp, clamp } = THREE.MathUtils;
@@ -92,14 +101,19 @@ function createDepthAtlas2048(dir: THREE.Vector3) {
  */
 export function LotusReliquary() {
   const rootRef = useRef<THREE.Group>(null);
+  const mechanicalGroupRef = useRef<THREE.Group>(null);
+  const pedestalRef = useRef<THREE.Mesh>(null);
   const collarMeshRef = useRef<THREE.Mesh>(null);
   const sunRef = useRef<THREE.Mesh>(null);
   const ringRef = useRef<THREE.Mesh>(null);
+  const planetGroupRefs = useRef<(THREE.Group | null)[]>([null, null, null]);
   const planetRefs = useRef<(THREE.Mesh | null)[]>([null, null, null]);
   const screwRefs = useRef<(THREE.Mesh | null)[]>([null, null, null]);
+  const escapementGroupRefs = useRef<(THREE.Group | null)[]>([null, null, null]);
   const escapeWheelRefs = useRef<(THREE.Mesh | null)[]>([null, null, null]);
   const palletForkRefs = useRef<(THREE.Mesh | null)[]>([null, null, null]);
   const balanceWheelRefs = useRef<(THREE.Mesh | null)[]>([null, null, null]);
+  const gimbalRootRef = useRef<THREE.Group>(null);
   const outerGimbalRef = useRef<THREE.Group>(null);
   const innerGimbalRef = useRef<THREE.Group>(null);
   const seedGroupRef = useRef<THREE.Group>(null);
@@ -141,6 +155,10 @@ export function LotusReliquary() {
     const uTime = { value: 0 };
     const uOpen = { value: 0.86 };
     const uCutaway = { value: 0 };
+    const uWriteProgress = { value: 0 };
+    const uMaterialize = { value: 0 };
+    const uMorphToFlower = { value: 0 };
+    const uIsMobile = { value: 0 };
     const uCharge = { value: 0 };
     const uResonanceWave = { value: 0 };
     const uResonanceProg = { value: 0 };
@@ -154,6 +172,16 @@ export function LotusReliquary() {
     const uPollenCool = { value: new THREE.Vector3(...initTheme.pollenCool) };
     const uPollenWarm = { value: new THREE.Vector3(...initTheme.pollenWarm) };
 
+    const textPosAttr = pollenGeo.getAttribute('aTextPos') as THREE.BufferAttribute;
+    const jellyPhysics = createJellyPhysics(textPosAttr.array as Float32Array);
+    const danceSignal = createDanceFrameSignal();
+    const danceDriverInput: DanceDriverInput = {
+      bpm: DANCE_DEFAULT_BPM,
+      beatTimeSec: 0,
+      amplitudeScale: 1,
+      audioFeatures: null,
+    };
+
     const pedestalMetalMat = new THREE.ShaderMaterial({
       vertexShader: lotusMetalVertex,
       fragmentShader: lotusMetalFragment,
@@ -164,6 +192,7 @@ export function LotusReliquary() {
         uUseShadow: { value: 1.0 },
         uIsCollar: { value: 0.0 },
         uCutaway,
+        uMaterialize,
         uResonanceWave,
         uStartlePulse,
         uKeyLightDir,
@@ -190,6 +219,7 @@ export function LotusReliquary() {
         uUseShadow: { value: 0.0 },
         uIsCollar: { value: 0.0 },
         uCutaway,
+        uMaterialize,
         uResonanceWave,
         uStartlePulse,
         uKeyLightDir,
@@ -216,6 +246,7 @@ export function LotusReliquary() {
         uUseShadow: { value: 0.0 },
         uIsCollar: { value: 1.0 },
         uCutaway,
+        uMaterialize,
         uResonanceWave,
         uStartlePulse,
         uKeyLightDir,
@@ -237,11 +268,12 @@ export function LotusReliquary() {
       fragmentShader: frostedQuartzFragment,
       side: THREE.DoubleSide,
       transparent: true,
-      depthWrite: true,
+      depthWrite: false,
       uniforms: {
         uTime,
         uOpen,
         uFilmShift,
+        uMaterialize,
         uResonanceWave,
         uResonanceProg,
         uStartlePulse,
@@ -266,6 +298,7 @@ export function LotusReliquary() {
         uTime,
         uOpen,
         uCharge,
+        uMaterialize,
         uResonanceWave,
         uStartlePulse,
         uCoreWarm,
@@ -278,16 +311,21 @@ export function LotusReliquary() {
       vertexShader: pollenCurlVertex,
       fragmentShader: pollenCurlFragment,
       transparent: true,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       depthWrite: false,
       uniforms: {
         uTime,
         uOpen,
         uPixelRatio: { value: 1 },
+        uIsMobile,
         uResonanceWave,
         uFocusLocal: { value: new THREE.Vector3(0, 50, 50) },
         uPollenCool,
         uPollenWarm,
+        uWriteProgress,
+        uMorphToFlower,
+        uMaterialize,
+        uInvRootYaw: { value: 0.25 },
       },
       toneMapped: false,
     });
@@ -332,6 +370,7 @@ export function LotusReliquary() {
     const pistonGeos: THREE.BufferGeometry[] = [];
     const outerCylInsts: THREE.InstancedMesh[] = [];
     const pistonInsts: THREE.InstancedMesh[] = [];
+    const tierRetractLens: number[] = [];
 
     for (let t = 0; t < 3; t++) {
       const spec = LOTUS_TIERS[t];
@@ -362,6 +401,7 @@ export function LotusReliquary() {
 
       const pistonLen = 0.90 * lMin;
       const cylLen = clamp(lMax - pistonLen + 0.085, 0.30, 0.93 * lMin);
+      tierRetractLens.push(Math.max(pistonLen + 0.03, cylLen + 0.022));
 
       const { outerGeo, pistonGeo } = buildHydraulicCylinderGeos(cylLen, pistonLen);
       outerCylGeos.push(outerGeo);
@@ -382,6 +422,18 @@ export function LotusReliquary() {
     const crystalInst0 = new THREE.InstancedMesh(tier0.crystalGeo, quartzMat, 6);
     const crystalInst1 = new THREE.InstancedMesh(tier1.crystalGeo, quartzMat, 6);
     const crystalInst2 = new THREE.InstancedMesh(tier2.crystalGeo, quartzMat, 6);
+    // 固定透明渲染序：晶核(1) -> 内瓣(2) -> 中瓣(3) -> 外瓣(4)，保证 18 片花瓣任意角度都透见内部晶核
+    crystalInst2.renderOrder = 2;
+    crystalInst1.renderOrder = 3;
+    crystalInst0.renderOrder = 4;
+
+    const initZeroColor = new THREE.Color(0, 0, 0);
+    for (const im of [crystalInst0, crystalInst1, crystalInst2]) {
+      for (let i = 0; i < 6; i++) {
+        im.setColorAt(i, initZeroColor);
+      }
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    }
 
     for (const im of [armorInst0, armorInst1, armorInst2, crystalInst0, crystalInst1, crystalInst2]) {
       im.frustumCulled = false;
@@ -415,9 +467,16 @@ export function LotusReliquary() {
       pistonGeos,
       pollenGeo,
       plumbGeo,
+      jellyPhysics,
+      danceSignal,
+      danceDriverInput,
       uTime,
       uOpen,
       uCutaway,
+      uWriteProgress,
+      uMaterialize,
+      uMorphToFlower,
+      uIsMobile,
       uCharge,
       uResonanceWave,
       uResonanceProg,
@@ -440,6 +499,7 @@ export function LotusReliquary() {
       crystalInsts: [crystalInst0, crystalInst1, crystalInst2] as const,
       outerCylInsts,
       pistonInsts,
+      tierRetractLens,
     };
   }, []);
 
@@ -500,11 +560,11 @@ export function LotusReliquary() {
     shadowBaked: false,
     simTime: 0,
     escapementTime: 0,
-    masterOpen: 0.86,
-    /** 18 枚花瓣各自独立的开合进度 [tier 0..2][petal 0..5] */
+    masterOpen: liveTelemetry.targetOpenness,
+    /** 18 枚花瓣各自独立的开合进度 [tier 0..2][petal 0..5]（初始 0.86 与粒子花表采样 1:1 对齐） */
     petalOpen: [
-      [0.86, 0.86, 0.86, 0.86, 0.86, 0.86],
-      [0.83, 0.83, 0.83, 0.83, 0.83, 0.83],
+      [0.99, 0.99, 0.99, 0.99, 0.99, 0.99],
+      [0.84, 0.84, 0.84, 0.84, 0.84, 0.84],
       [0.80, 0.80, 0.80, 0.80, 0.80, 0.80],
     ],
     /** 18 枚花瓣各自独立的指尖拨动涟漪倾角偏移 (rad) */
@@ -522,6 +582,7 @@ export function LotusReliquary() {
     gimbalRoll: 0,
     seedSpin: 0,
     lastSnapSeq: 0,
+    lastJellyResetSeq: 0,
     fpsAccumSec: 0,
     fpsFrames: 0,
     frameSamples: [] as number[],
@@ -537,6 +598,7 @@ export function LotusReliquary() {
   const vecLug = useMemo(() => new THREE.Vector3(), []);
   const vecCollarAnchor = useMemo(() => new THREE.Vector3(), []);
   const vecStrutDir = useMemo(() => new THREE.Vector3(), []);
+  const vecPistonEnd = useMemo(() => new THREE.Vector3(), []);
   const quatStrut = useMemo(() => new THREE.Quaternion(), []);
   const unitScale = useMemo(() => new THREE.Vector3(1, 1, 1), []);
   const upAxis = useMemo(() => new THREE.Vector3(0, 1, 0), []);
@@ -551,6 +613,15 @@ export function LotusReliquary() {
   const targetCoolVec = useMemo(() => new THREE.Vector3(), []);
   const targetPollenCoolVec = useMemo(() => new THREE.Vector3(), []);
   const targetPollenWarmVec = useMemo(() => new THREE.Vector3(), []);
+  const tmpPosA = useMemo(() => new THREE.Vector3(), []);
+  const tmpPosB = useMemo(() => new THREE.Vector3(), []);
+  const tmpQuatA = useMemo(() => new THREE.Quaternion(), []);
+  const tmpQuatB = useMemo(() => new THREE.Quaternion(), []);
+  const tmpQuatTarget = useMemo(() => new THREE.Quaternion(), []);
+  const tmpScale = useMemo(() => new THREE.Vector3(), []);
+  const tmpEuler = useMemo(() => new THREE.Euler(), []);
+  const tmpColor = useMemo(() => new THREE.Color(), []);
+  const tmpCamLocal = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
@@ -558,8 +629,14 @@ export function LotusReliquary() {
     const store = useBlossomStore.getState();
     const reduced = store.reducedMotion;
 
+    // 统一无级动力学时间缩放 (0.25x ~ 3.0x)，保持全机构物理因果一致
+    liveTelemetry.curSpeedScale = reduced
+      ? liveTelemetry.motionSpeedScale
+      : damp(liveTelemetry.curSpeedScale, liveTelemetry.motionSpeedScale, 6.0, dt);
+    const simDt = reduced ? 0 : dt * liveTelemetry.curSpeedScale;
+
     if (!reduced) {
-      k.simTime += dt;
+      k.simTime += simDt;
     }
 
     // 首帧一次性烘焙 2048x2048 静态基座/齿轮座双正交自阴影贴图
@@ -586,29 +663,137 @@ export function LotusReliquary() {
     const root = rootRef.current;
     if (!root) return;
 
-    // 0) 自动呼吸模式推进（16 秒完整呼吸周期，平滑无跳变）
-    if (store.autoBloom && store.mode === 'auto' && liveTelemetry.startleLockTimer <= 0) {
-      const nowSec = performance.now() / 1000;
-      const autoVal =
-        (1 - Math.cos(((nowSec - liveTelemetry.autoStartSec) * Math.PI * 2) / 16 + liveTelemetry.autoPhaseRad)) * 0.5;
-      liveTelemetry.targetOpenness = clamp(autoVal, 0, 1);
-      store.syncUiOpenness(liveTelemetry.targetOpenness);
+    // 0) V3 三幕虚实凝结状态机：纯黑果冻 Hello → 真实花表粒子塑形 → 自底向上晶体扫光凝结实体
+    bundle.uIsMobile.value = state.size.width < 768 ? 1.0 : 0.0;
+    if (k.lastJellyResetSeq !== liveTelemetry.jellyResetSeq) {
+      k.lastJellyResetSeq = liveTelemetry.jellyResetSeq;
+      resetJellyPhysics(bundle.jellyPhysics);
+      const attr = bundle.pollenGeo.getAttribute('aJellyOffset') as THREE.BufferAttribute;
+      (attr.array as Float32Array).fill(0);
+      attr.needsUpdate = true;
     }
 
-    // 1) 含羞应激护核状态机（高速突刺 -> 急速闭锁 1.45s -> 警觉试探微启 0.95s -> 恢复跟随）
+    const intro = store.introPhase;
+    if (intro === 'hello') {
+      liveTelemetry.morphToFlower = 0;
+      liveTelemetry.materialize = 0;
+      // 真实时间驱动（dt 积分，与帧率无关）：约 2.25 秒按真实连笔弧长从零写出 Blossom
+      const WRITE_DUR = 2.25;
+      if (reduced) {
+        liveTelemetry.writeElapsed = WRITE_DUR;
+        liveTelemetry.writeProgress = 1;
+      } else {
+        liveTelemetry.writeElapsed = Math.min(WRITE_DUR, liveTelemetry.writeElapsed + dt);
+        const rawT = clamp(liveTelemetry.writeElapsed / WRITE_DUR, 0, 1);
+        const easeInOut = rawT < 0.5 ? 2 * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
+        liveTelemetry.writeProgress = rawT * 0.42 + easeInOut * 0.58;
+      }
+      if (liveTelemetry.writeProgress >= 0.84 && !store.introWriteReady) {
+        store.setIntroWriteReady(true);
+      }
+      const dirty = stepJellyPhysics(bundle.jellyPhysics, dt, {
+        active: liveTelemetry.helloPointerActive && !reduced && liveTelemetry.writeProgress > 0.08,
+        x: liveTelemetry.helloFocus[0],
+        y: liveTelemetry.helloFocus[1],
+        vx: liveTelemetry.helloVel[0],
+        vy: liveTelemetry.helloVel[1],
+        radius: 0.88,
+        strength: 1.0,
+      });
+      if (dirty) {
+        const attr = bundle.pollenGeo.getAttribute('aJellyOffset') as THREE.BufferAttribute;
+        (attr.array as Float32Array).set(bundle.jellyPhysics.offsets);
+        attr.needsUpdate = true;
+      }
+    } else if (intro === 'morphing') {
+      liveTelemetry.writeProgress = 1;
+      liveTelemetry.introTimer += dt;
+      // 剩余果冻弹性平滑回弹归零
+      if (bundle.jellyPhysics.activeEnergy > 1e-6) {
+        const dirty = stepJellyPhysics(bundle.jellyPhysics, dt, {
+          active: false,
+          x: 99,
+          y: 99,
+          vx: 0,
+          vy: 0,
+        });
+        if (dirty) {
+          const attr = bundle.pollenGeo.getAttribute('aJellyOffset') as THREE.BufferAttribute;
+          (attr.array as Float32Array).set(bundle.jellyPhysics.offsets);
+          attr.needsUpdate = true;
+        }
+      }
+      const dur = 1.38;
+      const t = clamp(liveTelemetry.introTimer / dur, 0, 1);
+      liveTelemetry.morphToFlower = reduced ? 1 : t;
+      liveTelemetry.materialize = 0;
+      if (t >= 1) {
+        liveTelemetry.morphToFlower = 1;
+        liveTelemetry.introTimer = 0;
+        soundEngine.playEscapementTick(0.85, true);
+        store.setIntroPhase('solidifying', '晶体正在凝结…');
+      }
+    } else if (intro === 'solidifying') {
+      liveTelemetry.introTimer += dt;
+      liveTelemetry.morphToFlower = 1;
+      const dur = 1.18;
+      const t = clamp(liveTelemetry.introTimer / dur, 0, 1);
+      const eased = t * t * (3 - 2 * t);
+      liveTelemetry.materialize = reduced ? 1 : eased;
+      if (t >= 1) {
+        liveTelemetry.materialize = 1;
+        liveTelemetry.introTimer = 0;
+        store.setIntroPhase('done', '');
+      }
+    } else {
+      liveTelemetry.morphToFlower = 1;
+      liveTelemetry.materialize = 1;
+    }
+
+    if (mechanicalGroupRef.current) {
+      mechanicalGroupRef.current.visible = intro === 'solidifying' || intro === 'done';
+    }
+    bundle.uWriteProgress.value = intro === 'hello' ? liveTelemetry.writeProgress : 1.0;
+    bundle.uMorphToFlower.value = liveTelemetry.morphToFlower;
+    bundle.uMaterialize.value = liveTelemetry.materialize;
+
+    // 0.5) 四乐章精密机械编舞（96 BPM 无声虚拟节拍时钟，关闭态完全零写入，退出平滑 0.6s 阻尼收束）
+    const danceActive =
+      store.danceMode && intro === 'done' && liveTelemetry.startleLockTimer <= 0 && !reduced;
+    if (danceActive) {
+      liveTelemetry.danceWeight = Math.min(1, liveTelemetry.danceWeight + dt / 0.45);
+      liveTelemetry.danceTimeSec += simDt;
+    } else if (liveTelemetry.danceWeight > 0) {
+      liveTelemetry.danceWeight = Math.max(0, liveTelemetry.danceWeight - dt / DANCE_SMOOTH_EXIT_SEC);
+    }
+
+    const danceW = liveTelemetry.danceWeight;
+    const danceBlend = danceW * danceW * (3 - 2 * danceW);
+    if (danceBlend > 1e-4) {
+      const isSafeMicroMode =
+        store.disassembled || store.followPetalId !== null || liveTelemetry.blueprintTarget > 0.5;
+      bundle.danceDriverInput.bpm = liveTelemetry.danceBpm;
+      bundle.danceDriverInput.beatTimeSec = liveTelemetry.danceTimeSec;
+      bundle.danceDriverInput.amplitudeScale = isSafeMicroMode ? DANCE_SAFE_MICRO_SCALE : 1.0;
+      evaluateDanceChoreography(bundle.danceDriverInput, bundle.danceSignal);
+      liveTelemetry.danceMovementIndex = bundle.danceSignal.movementIndex;
+      if (danceActive && !isSafeMicroMode) {
+        liveTelemetry.targetOpenness = clamp(bundle.danceSignal.masterOpenness, 0, 1);
+        store.syncUiOpenness(liveTelemetry.targetOpenness);
+      }
+    }
+
+    // 1) 含羞应激护核状态机（高速突刺 -> 急速闭锁 0.85s -> 警觉试探微启 1.6s -> 恢复跟随）
     if (liveTelemetry.startleCooldown > 0) {
       liveTelemetry.startleCooldown = Math.max(0, liveTelemetry.startleCooldown - dt);
     }
 
     let effectiveGoal = liveTelemetry.targetOpenness;
-    let openDampSpeed = 2.6;
-    let closeDampSpeed = 2.2;
+    let openDampSpeed = danceActive ? 3.8 : 2.6;
+    let closeDampSpeed = danceActive ? 3.6 : 2.2;
     let startlePulseTarget = 0;
 
     if (liveTelemetry.startleLockTimer > 0) {
-      if (liveTelemetry.startleLockTimer === 1.35) {
-        soundEngine.playStartleLatch();
-      }
       liveTelemetry.startleLockTimer = Math.max(0, liveTelemetry.startleLockTimer - dt);
       effectiveGoal = 0.0;
       closeDampSpeed = 9.5; // 装甲应激急速合拢
@@ -617,7 +802,7 @@ export function LotusReliquary() {
     } else if (liveTelemetry.startlePeekTimer > 0) {
       liveTelemetry.startlePeekTimer = Math.max(0, liveTelemetry.startlePeekTimer - dt);
       // 先小心翼翼微启至 0.24 停顿观察安全，再平滑回归目标开合度
-      const peekPhase = 1 - liveTelemetry.startlePeekTimer / 1.15;
+      const peekPhase = clamp(1 - liveTelemetry.startlePeekTimer / 1.6, 0, 1);
       effectiveGoal =
         peekPhase < 0.62
           ? 0.24
@@ -627,7 +812,7 @@ export function LotusReliquary() {
       store.setLifecycle('peeking');
     }
 
-    // 2) 发条/圣核捏合蓄能与黄金叶脉谐振波推进
+    // 2) 发条/圣核捏合蓄能与黄金叶脉谐振波推进（无新增 Draw Call，与第三乐章弹性重拍光效无缝融合）
     if (liveTelemetry.isChargingInput && liveTelemetry.startleLockTimer <= 0) {
       const prevCharge = liveTelemetry.chargeLevel;
       liveTelemetry.chargeLevel = clamp(prevCharge + dt * 0.88, 0, 1);
@@ -649,19 +834,27 @@ export function LotusReliquary() {
       }
     }
 
+    const danceResWave = danceBlend > 1e-4 ? bundle.danceSignal.resonanceWave * danceBlend : 0;
+    const effectiveResWave = Math.max(liveTelemetry.resonanceWave, danceResWave);
+    const effectiveResProg =
+      liveTelemetry.resonanceWave >= danceResWave
+        ? liveTelemetry.resonanceProgress
+        : bundle.danceSignal.resonanceProgress;
+
     bundle.uCharge.value = damp(bundle.uCharge.value, liveTelemetry.chargeLevel, 8.0, dt);
-    bundle.uResonanceWave.value = liveTelemetry.resonanceWave;
-    bundle.uResonanceProg.value = liveTelemetry.resonanceProgress;
+    bundle.uResonanceWave.value = effectiveResWave;
+    bundle.uResonanceProg.value = effectiveResProg;
     bundle.uStartlePulse.value = damp(bundle.uStartlePulse.value, startlePulseTarget, 7.5, dt);
 
     // 3) 主开合度与 18 瓣独立螺旋微相位阻尼解算
+    const kinDt = liveTelemetry.startleLockTimer > 0 ? dt : simDt;
     const snapNow = k.lastSnapSeq !== liveTelemetry.snapOpennessSeq;
     if (snapNow) {
       k.lastSnapSeq = liveTelemetry.snapOpennessSeq;
       k.masterOpen = effectiveGoal;
     } else {
       const masterLambda = effectiveGoal >= k.masterOpen ? openDampSpeed : closeDampSpeed;
-      k.masterOpen = reduced ? effectiveGoal : damp(k.masterOpen, effectiveGoal, masterLambda, dt);
+      k.masterOpen = reduced ? effectiveGoal : damp(k.masterOpen, effectiveGoal, masterLambda, kinDt);
     }
     liveTelemetry.masterOpenness = k.masterOpen;
 
@@ -728,7 +921,10 @@ export function LotusReliquary() {
       !liveTelemetry.isChargingInput &&
       liveTelemetry.resonanceWave <= 0.02
     ) {
-      if (isStrummingCorolla) store.setLifecycle('strum');
+      if (liveTelemetry.blueprintTarget > 0.5) store.setLifecycle('blueprint');
+      else if (liveTelemetry.disassembledCount > 0) store.setLifecycle('disassembled');
+      else if (danceActive) store.setLifecycle('dancing');
+      else if (isStrummingCorolla) store.setLifecycle('strum');
       else if (hand.detected || liveTelemetry.pointerActive) store.setLifecycle('symbiotic');
       else store.setLifecycle('dormant');
     }
@@ -775,7 +971,7 @@ export function LotusReliquary() {
 
         const lam = petalGoal >= k.petalOpen[tIdx][i] ? tierSpeedOpen : tierSpeedClose;
         k.petalOpen[tIdx][i] =
-          snapNow || reduced ? baseGoal : damp(k.petalOpen[tIdx][i], petalGoal, lam, dt);
+          snapNow || reduced ? baseGoal : damp(k.petalOpen[tIdx][i], petalGoal, lam, kinDt);
 
         if (tIdx === 0) tier0Sum += k.petalOpen[0][i];
         if (tIdx === 2) tier2Sum += k.petalOpen[2][i];
@@ -822,10 +1018,26 @@ export function LotusReliquary() {
     bundle.uTime.value = k.simTime;
     bundle.uOpen.value = avgTier0;
 
-    // 7) 中央滑动驱动环 + 行星齿轮组 + 三根螺旋丝杠严格因果啮合联动 (Δy = 0 时绝对静止)
+    // 7) 全总成工程爆炸图分层阻尼 + 中央滑动驱动环 + 行星齿轮组 + 螺旋丝杠严格因果相位联动
+    liveTelemetry.blueprintBlend = reduced
+      ? liveTelemetry.blueprintTarget
+      : damp(liveTelemetry.blueprintBlend, liveTelemetry.blueprintTarget, 3.8, dt);
+    if (liveTelemetry.blueprintTarget === 0 && liveTelemetry.blueprintBlend < 0.002) {
+      liveTelemetry.blueprintBlend = 0;
+    }
+    const bp = liveTelemetry.blueprintBlend;
+    const bpEase = bp * bp * (3 - 2 * bp);
+
     const collarY = COLLAR_TOP_Y - COLLAR_STROKE * avgTier0;
+    const collarVisualY = collarY + 0.26 * bpEase;
+    if (pedestalRef.current) {
+      pedestalRef.current.position.y = -0.58 * bpEase;
+    }
     if (collarMeshRef.current) {
-      collarMeshRef.current.position.y = collarY;
+      collarMeshRef.current.position.y = collarVisualY;
+    }
+    if (gimbalRootRef.current) {
+      gimbalRootRef.current.position.y = GIMBAL_CENTER_Y + 0.68 * bpEase;
     }
 
     const dy = collarY - k.prevCollarY;
@@ -839,22 +1051,46 @@ export function LotusReliquary() {
       soundEngine.playEscapementTick(speedNorm, toothStep % 6 === 0);
     }
 
+    // 爆炸图分离仅用于工程透视展示，保持正确运动相位与 18T/12T/42T 传动比
     if (sunRef.current) {
       sunRef.current.rotation.y = -k.screwAngle * (GEAR_PLANET_Z / GEAR_SUN_Z);
+      sunRef.current.position.y = GEAR_PLANE_Y + 0.08 * bpEase;
     }
     if (ringRef.current) {
       ringRef.current.rotation.y = RING_INITIAL_PHASE + k.screwAngle * (GEAR_PLANET_Z / GEAR_RING_Z);
+      ringRef.current.position.y = GEAR_PLANE_Y - 0.34 * bpEase;
     }
     for (let i = 0; i < 3; i++) {
+      const phi = PLANET_AZIMUTHS[i];
+      const grp = planetGroupRefs.current[i];
+      if (grp) {
+        const rExplode = GEAR_ORBIT_R + 0.36 * bpEase;
+        grp.position.set(Math.sin(phi) * rExplode, 0, Math.cos(phi) * rExplode);
+      }
       const planet = planetRefs.current[i];
-      if (planet) planet.rotation.y = PLANET_INITIAL_PHASES[i] + k.screwAngle;
+      if (planet) {
+        planet.rotation.y = PLANET_INITIAL_PHASES[i] + k.screwAngle;
+        planet.position.y = GEAR_PLANE_Y - 0.12 * bpEase;
+      }
       const screw = screwRefs.current[i];
-      if (screw) screw.rotation.y = k.screwAngle;
+      if (screw) {
+        screw.rotation.y = k.screwAngle;
+        screw.position.y = LEAD_SCREW_BASE_Y + 0.34 * bpEase;
+      }
+      const escGrp = escapementGroupRefs.current[i];
+      if (escGrp) {
+        const az = ESCAPEMENT_AZIMUTHS[i];
+        const escR = ESCAPEMENT_RAD + 0.62 * bpEase;
+        escGrp.position.set(Math.sin(az) * escR, ESCAPEMENT_Y + 0.18 * bpEase, Math.cos(az) * escR);
+      }
     }
 
-    // 8) 3 组 15 齿瑞士钟表擒纵轮与游丝摆轮（独立机械心跳，2.5Hz 往复步进）
+    // 8) 3 组 15 齿瑞士钟表擒纵轮与游丝摆轮（独立机械心跳，按动力学倍率因果同步）
     if (!reduced) {
-      const beatRate = 2.5 * (1 + liveTelemetry.chargeLevel * 0.85 + liveTelemetry.resonanceWave * 0.5);
+      const beatRate =
+        2.5 *
+        liveTelemetry.curSpeedScale *
+        (1 + liveTelemetry.chargeLevel * 0.85 + liveTelemetry.resonanceWave * 0.5);
       k.escapementTime += dt * beatRate;
       for (let i = 0; i < 3; i++) {
         const phaseOffset = i * 0.333;
@@ -876,94 +1112,275 @@ export function LotusReliquary() {
           const frac = halfBeats - whole;
           const stepEase = clamp((frac - 0.72) / 0.18, 0, 1);
           const smoothStep = stepEase * stepEase * (3 - 2 * stepEase);
-          esc.rotation.z = -((whole + smoothStep) * (Math.PI * 2)) / 15;
+          // 瑞士杠杆擒纵机构每半拍前进半个齿距 (π/15)，完整一次摆动前进 1 齿 (2π/15)
+          esc.rotation.z = -((whole + smoothStep) * Math.PI) / 15;
         }
       }
     }
 
-    // 9) 实时解算 18 枚复合花瓣 + 18 组不缩放两段式液压推拉套筒矩阵
+    // 8.5) 更新 18 枚拆解花瓣的空间轨道推进、四元数姿态插值与两两防穿模斥力
+    const petals = liveTelemetry.petals;
+    const detachDt = dt * clamp(liveTelemetry.curSpeedScale, 0.55, 2.2);
+    const quatAlpha = reduced ? 1 : 1 - Math.exp(-dt * 5.2);
+    for (let id = 0; id < 18; id++) {
+      const p = petals[id];
+      // 马克机甲式序列合体错峰倒计时：未到自身归位时序前保持悬浮待命
+      if (!p.detached && p.reassembleDelaySec > 0) {
+        p.reassembleDelaySec = Math.max(0, p.reassembleDelaySec - dt);
+      }
+      const canDock = p.detached || p.reassembleDelaySec <= 0;
+      const targetBlend = p.detached ? 1 : 0;
+      if (reduced) {
+        p.detachBlend = targetBlend;
+        if (!p.detached) p.reassembleDelaySec = 0;
+      } else if (canDock) {
+        const prevBlend = p.detachBlend;
+        p.detachBlend = damp(p.detachBlend, targetBlend, p.detached ? 3.2 : 5.4, detachDt);
+        if (!p.detached && prevBlend >= 0.16 && p.detachBlend < 0.16 && !p.latchPlayed) {
+          p.latchPlayed = true;
+          soundEngine.playSequentialLock(p.tier, p.slot);
+          liveTelemetry.cameraImpulse = Math.min(1.0, liveTelemetry.cameraImpulse + 0.36);
+        }
+        if (!p.detached && p.detachBlend < 0.002) p.detachBlend = 0;
+        if (p.detached && p.detachBlend > 0.998) p.detachBlend = 1;
+      }
+
+      if (p.detached) {
+        if (p.flightMode === 'orbiting') {
+          p.orbitAngle += p.orbitSpeed * simDt;
+          const ox = Math.sin(p.orbitAngle) * p.orbitRadius;
+          const oz = Math.cos(p.orbitAngle) * p.orbitRadius;
+          p.targetPos[0] = ox;
+          p.targetPos[1] = p.orbitHeight;
+          p.targetPos[2] = oz;
+          const tiltAngle = p.tier === 0 ? 0.72 : p.tier === 1 ? 0.56 : 0.42;
+          tmpEuler.set(tiltAngle, p.orbitAngle, 0, 'YXZ');
+          tmpQuatTarget.setFromEuler(tmpEuler);
+          p.targetQuat[0] = tmpQuatTarget.x;
+          p.targetQuat[1] = tmpQuatTarget.y;
+          p.targetQuat[2] = tmpQuatTarget.z;
+          p.targetQuat[3] = tmpQuatTarget.w;
+        }
+
+        if (reduced) {
+          p.pos[0] = p.targetPos[0];
+          p.pos[1] = p.targetPos[1];
+          p.pos[2] = p.targetPos[2];
+          p.quat[0] = p.targetQuat[0];
+          p.quat[1] = p.targetQuat[1];
+          p.quat[2] = p.targetQuat[2];
+          p.quat[3] = p.targetQuat[3];
+        } else {
+          p.pos[0] = damp(p.pos[0], p.targetPos[0], 4.2, dt);
+          p.pos[1] = damp(p.pos[1], p.targetPos[1], 4.2, dt);
+          p.pos[2] = damp(p.pos[2], p.targetPos[2], 4.2, dt);
+          tmpQuatB.set(p.quat[0], p.quat[1], p.quat[2], p.quat[3]);
+          tmpQuatTarget.set(p.targetQuat[0], p.targetQuat[1], p.targetQuat[2], p.targetQuat[3]);
+          tmpQuatB.slerp(tmpQuatTarget, quatAlpha);
+          p.quat[0] = tmpQuatB.x;
+          p.quat[1] = tmpQuatB.y;
+          p.quat[2] = tmpQuatB.z;
+          p.quat[3] = tmpQuatB.w;
+        }
+      }
+    }
+
+    // 两两柔和排斥，避免多枚悬浮或定向飞行花瓣在空间中互相穿模
+    if (liveTelemetry.disassembledCount > 1) {
+      const minD = PETAL_SAFE_BOUNDS.minPairDist;
+      const minD2 = minD * minD;
+      for (let a = 0; a < 18; a++) {
+        const pa = petals[a];
+        if (pa.detachBlend < 0.15) continue;
+        for (let b = a + 1; b < 18; b++) {
+          const pb = petals[b];
+          if (pb.detachBlend < 0.15) continue;
+          const dx = pa.pos[0] - pb.pos[0];
+          const dy = pa.pos[1] - pb.pos[1];
+          const dz = pa.pos[2] - pb.pos[2];
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < minD2 && d2 > 1e-6) {
+            const d = Math.sqrt(d2);
+            const push = (minD - d) * 0.25;
+            const inv = push / d;
+            pa.pos[0] += dx * inv;
+            pa.pos[1] = clamp(pa.pos[1] + dy * inv, PETAL_SAFE_BOUNDS.minY, PETAL_SAFE_BOUNDS.maxY);
+            pa.pos[2] += dz * inv;
+            pb.pos[0] -= dx * inv;
+            pb.pos[1] = clamp(pb.pos[1] - dy * inv, PETAL_SAFE_BOUNDS.minY, PETAL_SAFE_BOUNDS.maxY);
+            pb.pos[2] -= dz * inv;
+          }
+        }
+      }
+    }
+
+    // 9) 实时解算 18 枚复合花瓣 + 18 组不缩放两段式液压推拉套筒矩阵 + 选中金脉微光
+    const selTarget = store.selectedPetal;
     for (let tIdx = 0; tIdx < 3; tIdx++) {
       const spec = LOTUS_TIERS[tIdx];
       const armorInst = bundle.armorInsts[tIdx];
       const crystalInst = bundle.crystalInsts[tIdx];
       const outerInst = bundle.outerCylInsts[tIdx];
       const pistonInst = bundle.pistonInsts[tIdx];
+      const retractLen = bundle.tierRetractLens[tIdx];
+      let colorDirty = false;
 
       for (let i = 0; i < spec.count; i++) {
+        const id = tIdx * 6 + i;
+        const p = petals[id];
         const openFrac = k.petalOpen[tIdx][i];
         const az = spec.azimuthOffset + (i / spec.count) * Math.PI * 2;
-        const breathWave = reduced
+        const quietMicroWave = reduced
           ? 0
-          : Math.sin(k.simTime * 1.15 + i * 1.0472 + tIdx * 0.7) * 0.022 * openFrac;
+          : Math.sin(k.simTime * 0.85 + i * 1.0472 + tIdx * 0.7) * 0.008 * openFrac * (1 - danceBlend);
+        const danceTiltOffset = danceBlend > 1e-4 ? bundle.danceSignal.petalTiltOffsets[id] * danceBlend : 0;
         const rawTilt =
           spec.closedAngle +
           (spec.openAngle - spec.closedAngle) * openFrac +
-          breathWave +
+          quietMicroWave +
+          danceTiltOffset +
           k.petalRipple[tIdx][i];
         const tilt = clamp(rawTilt, spec.closedAngle, spec.openAngle + 0.105);
 
         matRotY.makeRotationY(az);
         matTransHinge.makeTranslation(0, spec.hingeY, spec.hingeR);
         matRotTilt.makeRotationX(tilt);
-
         matPetal.copy(matRotY).multiply(matTransHinge).multiply(matRotTilt);
-        armorInst.setMatrixAt(i, matPetal);
-        crystalInst.setMatrixAt(i, matPetal);
 
+        // 先按原铰链附着矩阵计算液压推拉耳片坐标（确保拆解后液压杆平滑回缩锁定于萼座耳片内，零脱缸穿模）
         vecLug.set(spec.lugLocal[0], spec.lugLocal[1], spec.lugLocal[2]).applyMatrix4(matPetal);
         vecCollarAnchor.set(
           Math.sin(az) * spec.collarR,
-          collarY + COLLAR_ANCHOR_OFFSET,
+          collarVisualY + COLLAR_ANCHOR_OFFSET,
           Math.cos(az) * spec.collarR,
         );
 
         vecStrutDir.subVectors(vecLug, vecCollarAnchor);
-        const len = Math.max(vecStrutDir.length(), 1e-4);
-        vecStrutDir.divideScalar(len);
-
+        const fullLen = Math.max(vecStrutDir.length(), 1e-4);
+        vecStrutDir.divideScalar(fullLen);
         quatStrut.setFromUnitVectors(upAxis, vecStrutDir);
+
+        const blend = p.detachBlend;
+        const smoothBlend = blend * blend * (3 - 2 * blend);
+        const effLen = smoothBlend > 0.001 ? THREE.MathUtils.lerp(fullLen, retractLen, smoothBlend) : fullLen;
+        vecPistonEnd.copy(vecCollarAnchor).addScaledVector(vecStrutDir, effLen);
+
         matOuterCyl.compose(vecCollarAnchor, quatStrut, unitScale);
-        matPiston.compose(vecLug, quatStrut, unitScale);
+        matPiston.compose(vecPistonEnd, quatStrut, unitScale);
         outerInst.setMatrixAt(i, matOuterCyl);
         pistonInst.setMatrixAt(i, matPiston);
+
+        // 若花瓣处于拆解/悬浮/归位过渡态，执行位置插值与四元数 SLERP 合成
+        if (smoothBlend > 0.001) {
+          matPetal.decompose(tmpPosA, tmpQuatA, tmpScale);
+          const floatY = reduced ? 0 : Math.sin(k.simTime * 0.92 + id * 0.75) * 0.045 * smoothBlend;
+          tmpPosB.set(p.pos[0], p.pos[1] + floatY, p.pos[2]);
+          tmpQuatB.set(p.quat[0], p.quat[1], p.quat[2], p.quat[3]);
+          tmpPosA.lerp(tmpPosB, smoothBlend);
+          tmpQuatA.slerp(tmpQuatB, smoothBlend);
+          matPetal.compose(tmpPosA, tmpQuatA, unitScale);
+        }
+
+        armorInst.setMatrixAt(i, matPetal);
+        crystalInst.setMatrixAt(i, matPetal);
+
+        // 单瓣点名选中 / 指哪拆哪光标悬停时通过内部激光蚀刻金脉微光反馈（零新增 Draw Call）
+        const isSelected = selTarget === id || (selTarget === 'all' && p.detached);
+        const isHovered = store.hoveredPetal === id;
+        const wantGlow = isSelected ? 1.0 : isHovered ? 0.58 : 0.0;
+        const prevGlow = p.selectGlow;
+        p.selectGlow = reduced ? wantGlow : damp(p.selectGlow, wantGlow, 7.5, dt);
+        if (Math.abs(p.selectGlow - prevGlow) > 0.001 || (wantGlow > 0 && p.selectGlow > 0.01)) {
+          tmpColor.setRGB(p.selectGlow, 0, 0);
+          crystalInst.setColorAt(i, tmpColor);
+          colorDirty = true;
+        }
       }
 
       armorInst.instanceMatrix.needsUpdate = true;
       crystalInst.instanceMatrix.needsUpdate = true;
       outerInst.instanceMatrix.needsUpdate = true;
       pistonInst.instanceMatrix.needsUpdate = true;
+      if (colorDirty && crystalInst.instanceColor) {
+        crystalInst.instanceColor.needsUpdate = true;
+      }
     }
 
-    // 10) 三轴 Cardan 万向节圣核“灵犀凝视”追随（兼顾物理轴承净空限幅 ±0.46 rad）
-    let wantPitch = reduced ? 0 : 0.34 * avgTier2 * Math.sin(k.simTime * 0.31);
-    let wantRoll = reduced ? 0 : 0.38 * avgTier2 * Math.sin(k.simTime * 0.23 + 1.0);
+    // 10) 三轴 Cardan 万向节圣核“灵犀凝视”追随（优先凝视选中飞行的单瓣，兼顾物理轴承净空限幅 ±0.46 rad）
+    let wantPitch = reduced ? 0 : 0.24 * avgTier2 * Math.sin(k.simTime * 0.31) * (1 - danceBlend);
+    let wantRoll = reduced ? 0 : 0.28 * avgTier2 * Math.sin(k.simTime * 0.23 + 1.0) * (1 - danceBlend);
+    if (danceBlend > 1e-4) {
+      wantPitch += bundle.danceSignal.gimbalPitch * danceBlend;
+      wantRoll += bundle.danceSignal.gimbalRoll * danceBlend;
+    }
 
-    if (avgTier2 > 0.08) {
+    const trackedPetal =
+      typeof selTarget === 'number' && petals[selTarget]?.detachBlend > 0.08 ? petals[selTarget] : null;
+    if (trackedPetal) {
+      const gx = trackedPetal.pos[0];
+      const gy = trackedPetal.pos[1] - GIMBAL_CENTER_Y;
+      const gz = trackedPetal.pos[2];
+      const gLen = Math.max(Math.hypot(gx, gy, gz), 0.25);
+      wantPitch = clamp(-gy / gLen * 0.55, -0.46, 0.46);
+      wantRoll = clamp(-gx / gLen * 0.52, -0.46, 0.46);
+    } else if (avgTier2 > 0.08) {
       if (hand.detected) {
         wantPitch = clamp(hand.palmPitch * 0.85, -0.46, 0.46) * avgTier2;
         wantRoll = clamp(hand.palmRoll * 0.85, -0.46, 0.46) * avgTier2;
-      } else if (liveTelemetry.pointerActive) {
+      } else if (liveTelemetry.pointerActive && !danceActive) {
         wantPitch = clamp(-liveTelemetry.pointerNdcY * 0.40, -0.45, 0.45) * avgTier2;
         wantRoll = clamp(liveTelemetry.pointerNdcX * 0.44, -0.45, 0.45) * avgTier2;
       }
     }
 
+    wantPitch = clamp(wantPitch, -0.46, 0.46);
+    wantRoll = clamp(wantRoll, -0.46, 0.46);
     k.gimbalPitch = damp(k.gimbalPitch, wantPitch, 4.8, dt);
     k.gimbalRoll = damp(k.gimbalRoll, wantRoll, 4.8, dt);
     if (!reduced) {
-      k.seedSpin += dt * (0.32 + liveTelemetry.chargeLevel * 1.65 + liveTelemetry.resonanceWave * 1.1);
+      const danceSeedBoost = danceBlend > 1e-4 ? bundle.danceSignal.seedSpinBoost * danceBlend : 0;
+      k.seedSpin +=
+        simDt * (0.32 + danceSeedBoost + liveTelemetry.chargeLevel * 1.65 + effectiveResWave * 1.1);
     }
 
     if (outerGimbalRef.current) outerGimbalRef.current.rotation.x = k.gimbalPitch;
     if (innerGimbalRef.current) innerGimbalRef.current.rotation.z = k.gimbalRoll;
     if (seedGroupRef.current) seedGroupRef.current.rotation.y = k.seedSpin;
 
-    // 11) 圣柜整体深空微自旋 + 挥手角动量惯性拨转 + 失重微呼吸
+    // 11) 圣柜整体深空微自旋 + 四乐章底座仪式旋转 + 声控持续自旋 + 挥手角动量惯性拨转
     liveTelemetry.spinImpulseVel = damp(liveTelemetry.spinImpulseVel, 0, 1.85, dt);
-    const baseSpin = reduced ? 0 : 0.032;
-    k.rootYaw += (baseSpin + liveTelemetry.spinImpulseVel) * dt;
+    liveTelemetry.curVoiceSpinVel = reduced
+      ? liveTelemetry.voiceSpinTargetVel
+      : damp(liveTelemetry.curVoiceSpinVel, liveTelemetry.voiceSpinTargetVel, 3.8, dt);
+    const baseSpin = reduced || intro !== 'done' ? 0 : 0.032 * (1 - danceBlend);
+    const danceYawContrib = danceBlend > 1e-4 ? bundle.danceSignal.baseYawRate * danceBlend : 0;
+    const voiceSpinContrib = liveTelemetry.curVoiceSpinVel * liveTelemetry.curSpeedScale;
+    k.rootYaw +=
+      ((baseSpin + danceYawContrib) * liveTelemetry.curSpeedScale + voiceSpinContrib + liveTelemetry.spinImpulseVel) *
+      dt;
     root.rotation.y = k.rootYaw;
-    root.position.y = reduced ? 0 : Math.sin(k.simTime * 0.65) * 0.065;
+    bundle.pollenMat.uniforms.uInvRootYaw.value = -k.rootYaw;
+    root.position.y = reduced || intro !== 'done' ? 0 : Math.sin(k.simTime * 0.65) * (0.045 + 0.025 * danceBlend);
+
+    // 计算当前最正对镜头的可见花瓣（供语音“把这片拆下来”在无悬停/选中时确定性默认选择）
+    tmpCamLocal.copy(state.camera.position);
+    root.worldToLocal(tmpCamLocal);
+    const camHorizLen = Math.hypot(tmpCamLocal.x, tmpCamLocal.z);
+    if (camHorizLen > 1e-4) {
+      const cx = tmpCamLocal.x / camHorizLen;
+      const cz = tmpCamLocal.z / camHorizLen;
+      let bestId = 0;
+      let bestDot = -Infinity;
+      for (let slot = 0; slot < 6; slot++) {
+        const az = LOTUS_TIERS[0].azimuthOffset + (slot / 6) * Math.PI * 2;
+        const dot = Math.sin(az) * cx + Math.cos(az) * cz;
+        if (dot > bestDot) {
+          bestDot = dot;
+          bestId = slot;
+        }
+      }
+      liveTelemetry.frontPetalId = bestId;
+    }
 
     // 12) 性能指标与渲染器遥测采样（每 0.65s 更新一次 UI FPS，零高频重渲染）
     const frameMs = rawDelta * 1000;
@@ -1010,8 +1427,9 @@ export function LotusReliquary() {
 
   return (
     <group ref={rootRef} rotation={[0.08, -0.25, 0.04]}>
+      <group ref={mechanicalGroupRef} visible={false}>
       {/* A. 航天流线镂空萼壳、12 段径向开槽铰链甲板、18 双耳铰链座与倒置钛金尖碑 */}
-      <mesh geometry={bundle.pedestalGeo} material={bundle.pedestalMetalMat} />
+      <mesh ref={pedestalRef} geometry={bundle.pedestalGeo} material={bundle.pedestalMetalMat} />
 
       {/* 底部正交十字引力铅垂微光基准针 */}
       <mesh geometry={bundle.plumbGeo} material={bundle.plumbMat} />
@@ -1034,7 +1452,13 @@ export function LotusReliquary() {
         const px = Math.sin(phi) * GEAR_ORBIT_R;
         const pz = Math.cos(phi) * GEAR_ORBIT_R;
         return (
-          <group key={`pl-${i}`} position={[px, 0, pz]}>
+          <group
+            key={`pl-${i}`}
+            ref={(el) => {
+              planetGroupRefs.current[i] = el;
+            }}
+            position={[px, 0, pz]}
+          >
             <mesh
               ref={(el) => {
                 planetRefs.current[i] = el;
@@ -1060,7 +1484,14 @@ export function LotusReliquary() {
         const ex = Math.sin(az) * ESCAPEMENT_RAD;
         const ez = Math.cos(az) * ESCAPEMENT_RAD;
         return (
-          <group key={`esc-${i}`} position={[ex, ESCAPEMENT_Y, ez]} rotation={[0, az, 0]}>
+          <group
+            key={`esc-${i}`}
+            ref={(el) => {
+              escapementGroupRefs.current[i] = el;
+            }}
+            position={[ex, ESCAPEMENT_Y, ez]}
+            rotation={[0, az, 0]}
+          >
             <mesh geometry={bundle.escapeBridgeGeo} material={bundle.dynamicMetalMat} />
             <mesh
               ref={(el) => {
@@ -1095,7 +1526,7 @@ export function LotusReliquary() {
         ref={collarMeshRef}
         geometry={bundle.actuatorCollarGeo}
         material={bundle.collarMetalMat}
-        position={[0, COLLAR_TOP_Y - COLLAR_STROKE * 0.86, 0]}
+        position={[0, COLLAR_TOP_Y - COLLAR_STROKE * 0.14, 0]}
       />
       {bundle.outerCylInsts.map((inst, i) => (
         <primitive key={`oc-${i}`} object={inst} />
@@ -1104,16 +1535,42 @@ export function LotusReliquary() {
         <primitive key={`pi-${i}`} object={inst} />
       ))}
 
-      {/* C/D/E. 外、中、内三层共 18 枚一体成型曲面复合花瓣 */}
-      <primitive object={bundle.armorInsts[0]} />
-      <primitive object={bundle.armorInsts[1]} />
-      <primitive object={bundle.armorInsts[2]} />
-      <primitive object={bundle.crystalInsts[0]} />
-      <primitive object={bundle.crystalInsts[1]} />
-      <primitive object={bundle.crystalInsts[2]} />
+      {/* C/D/E. 外、中、内三层共 18 枚一体成型曲面复合花瓣（支持 3D 点击选中 + 悬停「指哪拆哪」） */}
+      {[0, 1, 2].map((tierIdx) => {
+        const handlePetalClick = (e: ThreeEvent<MouseEvent>) => {
+          if (e.delta > 6 || typeof e.instanceId !== 'number') return;
+          e.stopPropagation();
+          const petalId = tierIdx * 6 + e.instanceId;
+          useBlossomStore.getState().selectPetal(petalId);
+        };
+        const handlePetalOver = (e: ThreeEvent<PointerEvent>) => {
+          if (typeof e.instanceId !== 'number') return;
+          e.stopPropagation();
+          useBlossomStore.getState().setHoveredPetal(tierIdx * 6 + e.instanceId);
+        };
+        const handlePetalOut = () => {
+          useBlossomStore.getState().setHoveredPetal(null);
+        };
+        return (
+          <group key={`petal-tier-${tierIdx}`}>
+            <primitive
+              object={bundle.armorInsts[tierIdx]}
+              onClick={handlePetalClick}
+              onPointerOver={handlePetalOver}
+              onPointerOut={handlePetalOut}
+            />
+            <primitive
+              object={bundle.crystalInsts[tierIdx]}
+              onClick={handlePetalClick}
+              onPointerOver={handlePetalOver}
+              onPointerOut={handlePetalOut}
+            />
+          </group>
+        );
+      })}
 
       {/* F. 固定支架承托三轴 Cardan 万向节与 14 切面体全息双锥圣核 */}
-      <group position={[0, GIMBAL_CENTER_Y, 0]}>
+      <group ref={gimbalRootRef} position={[0, GIMBAL_CENTER_Y, 0]}>
         <mesh geometry={bundle.gimbalYokeGeo} material={bundle.dynamicMetalMat} />
         <group ref={outerGimbalRef}>
           <mesh geometry={bundle.gimbalOuterGeo} material={bundle.dynamicMetalMat} />
@@ -1121,14 +1578,15 @@ export function LotusReliquary() {
             <mesh geometry={bundle.gimbalInnerGeo} material={bundle.dynamicMetalMat} />
             <group ref={seedGroupRef} scale={GIMBAL_SEED_SCALE}>
               <mesh geometry={bundle.seedGirdleGeo} material={bundle.dynamicMetalMat} />
-              <mesh geometry={bundle.seedCrystalGeo} material={bundle.seedMat} />
+              <mesh geometry={bundle.seedCrystalGeo} material={bundle.seedMat} renderOrder={1} />
             </group>
           </group>
         </group>
       </group>
+      </group>
 
-      {/* G. 4,200 颗无散旋度流场灵犀花粉光子流 */}
-      <points geometry={bundle.pollenGeo} material={bundle.pollenMat} frustumCulled={false} />
+      {/* G. 4,200 颗 V3 虚实凝结粒子（Hello → 粒子莲花 → 外围轻盈星尘） */}
+      <points geometry={bundle.pollenGeo} material={bundle.pollenMat} frustumCulled={false} renderOrder={5} />
     </group>
   );
 }

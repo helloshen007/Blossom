@@ -3,8 +3,16 @@ import { useHandControl } from './gesture/useHandControl';
 import type { Point3D } from './gesture/gestureMath';
 import { BlossomCanvas } from './scene/BlossomCanvas';
 import { liveTelemetry, useBlossomStore } from './store/useBlossomStore';
-import type { CameraPresetId, MineralThemeId } from './types/blossom';
+import type {
+  CameraPresetId,
+  IntroPhase,
+  MineralThemeId,
+  PetalDirection,
+  PetalTarget,
+  ReassembleStyle,
+} from './types/blossom';
 import { BlossomHud } from './ui/BlossomHud';
+import { useVoiceControl } from './voice/useVoiceControl';
 
 declare global {
   interface Window {
@@ -23,9 +31,32 @@ declare global {
       setCutaway: (enabled: boolean) => void;
       setPureView: (pure: boolean) => void;
       setAutoBloom: (auto: boolean) => void;
+      setDanceMode: (enabled: boolean, opts?: { immediate?: boolean }) => void;
+      emergencyStop: () => void;
       triggerStartle: () => void;
       setCharging: (charging: boolean) => void;
       injectSpin: (omega: number) => void;
+      setVoiceSpin: (vel: number) => void;
+      setSpeedScale: (scale: number) => void;
+      setExplodedBlueprint: () => void;
+      disassemblePetals: (target?: PetalTarget) => void;
+      reassemblePetals: (target?: PetalTarget, style?: ReassembleStyle) => void;
+      selectPetal: (target: PetalTarget | null) => void;
+      setHoveredPetal: (id: number | null) => void;
+      flyPetal: (direction: PetalDirection, target?: PetalTarget) => void;
+      inspectPetal: (target?: PetalTarget, flip?: boolean) => void;
+      followPetal: (target: number | null) => void;
+      setAutoOrbitCamera: (enabled: boolean) => void;
+      undo: () => boolean;
+      awakenMechanicalFlower: () => void;
+      skipIntro: () => void;
+      enterSandboxFromHello: () => void;
+      replayIntro: () => void;
+      setIntroPhase: (phase: IntroPhase) => void;
+      execVoiceCommand: (
+        text: string,
+        opts?: { isFinal?: boolean; utteranceId?: number; alternatives?: { text: string; confidence: number }[] },
+      ) => boolean;
       feedLandmarks: (
         landmarks: Point3D[] | null,
         worldLandmarks?: Point3D[] | null,
@@ -38,8 +69,8 @@ declare global {
 
 export function App() {
   const handControl = useHandControl();
+  const voiceControl = useVoiceControl();
 
-  // 监听系统 prefers-reduced-motion 动态变化
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     if (!mq) return;
@@ -49,7 +80,6 @@ export function App() {
     return () => mq.removeEventListener('change', sync);
   }, []);
 
-  // 保留并扩展原版 window.gestureBloom 统一控制与自动化验收接口
   useEffect(() => {
     window.gestureBloom = Object.freeze({
       setOpenness: (value: number, opts?: { manual?: boolean; immediate?: boolean }) => {
@@ -62,21 +92,63 @@ export function App() {
       getState: () => {
         const s = useBlossomStore.getState();
         return {
+          introPhase: s.introPhase,
+          introWriteReady: s.introWriteReady,
+          writeProgress: Number(liveTelemetry.writeProgress.toFixed(3)),
+          morphToFlower: Number(liveTelemetry.morphToFlower.toFixed(3)),
+          materialize: Number(liveTelemetry.materialize.toFixed(3)),
+          frontPetalId: liveTelemetry.frontPetalId,
           target: liveTelemetry.targetOpenness,
           current: liveTelemetry.masterOpenness,
           uiOpenness: s.uiOpenness,
           mode: s.mode,
           auto: s.autoBloom,
+          danceMode: s.danceMode,
+          danceWeight: Number(liveTelemetry.danceWeight.toFixed(3)),
+          danceTimeSec: Number(liveTelemetry.danceTimeSec.toFixed(3)),
+          danceMovementIndex: liveTelemetry.danceMovementIndex,
           palette: s.theme,
           cameraPreset: s.cameraPreset,
           cutaway: s.cutaway,
           pureView: s.pureView,
           soundEnabled: s.soundEnabled,
           lifecycle: s.lifecycle,
+          assemblyLayout: s.assemblyLayout,
+          blueprintBlend: Number(liveTelemetry.blueprintBlend.toFixed(3)),
+          followPetalId: s.followPetalId,
+          autoOrbitCamera: s.autoOrbitCamera,
+          hoveredPetal: s.hoveredPetal,
+          undoDepth: s.undoDepth,
           chargeLevel: liveTelemetry.chargeLevel,
           resonanceWave: liveTelemetry.resonanceWave,
           startleLockTimer: liveTelemetry.startleLockTimer,
           spinImpulseVel: liveTelemetry.spinImpulseVel,
+          voiceSpinTargetVel: liveTelemetry.voiceSpinTargetVel,
+          curVoiceSpinVel: liveTelemetry.curVoiceSpinVel,
+          motionSpeedScale: liveTelemetry.motionSpeedScale,
+          curSpeedScale: liveTelemetry.curSpeedScale,
+          disassembled: s.disassembled,
+          disassembledCount: liveTelemetry.disassembledCount,
+          selectedPetal: s.selectedPetal,
+          petals: liveTelemetry.petals.map((p) => ({
+            id: p.id,
+            detached: p.detached,
+            detachBlend: Number(p.detachBlend.toFixed(3)),
+            flightMode: p.flightMode,
+            reassembleDelaySec: Number(p.reassembleDelaySec.toFixed(3)),
+            flipped: p.flipped,
+            pos: p.pos.map((v) => Number(v.toFixed(3))),
+            targetPos: p.targetPos.map((v) => Number(v.toFixed(3))),
+          })),
+          voice: {
+            supported: voiceControl.supported,
+            phase: s.voicePhase,
+            listenMode: s.voiceListenMode,
+            listening: voiceControl.listening,
+            transcript: s.voiceTranscript,
+            badge: s.voiceActionBadge,
+            lastNluParseMs: s.lastNluParseMs,
+          },
           fps: liveTelemetry.fps,
           p95FrameMs: liveTelemetry.p95FrameMs,
           drawCalls: liveTelemetry.drawCalls,
@@ -103,18 +175,42 @@ export function App() {
       setCutaway: (enabled: boolean) => useBlossomStore.getState().setCutaway(enabled),
       setPureView: (pure: boolean) => useBlossomStore.getState().setPureView(pure),
       setAutoBloom: (auto: boolean) => useBlossomStore.getState().setAutoBloom(auto),
+      setDanceMode: (enabled: boolean, opts?: { immediate?: boolean }) =>
+        useBlossomStore.getState().setDanceMode(enabled, opts),
+      emergencyStop: () => useBlossomStore.getState().emergencyStop(),
       triggerStartle: () => useBlossomStore.getState().triggerStartleReflex(),
       setCharging: (charging: boolean) => useBlossomStore.getState().setChargingInput(charging),
       injectSpin: (omega: number) => useBlossomStore.getState().injectSpinImpulse(omega),
+      setVoiceSpin: (vel: number) => useBlossomStore.getState().setVoiceSpin(vel),
+      setSpeedScale: (scale: number) => useBlossomStore.getState().setMotionSpeedScale(scale),
+      setExplodedBlueprint: () => useBlossomStore.getState().setExplodedBlueprint(),
+      disassemblePetals: (target?: PetalTarget) => useBlossomStore.getState().disassemblePetals(target),
+      reassemblePetals: (target?: PetalTarget, style?: ReassembleStyle) =>
+        useBlossomStore.getState().reassemblePetals(target, style),
+      selectPetal: (target: PetalTarget | null) => useBlossomStore.getState().selectPetal(target),
+      setHoveredPetal: (id: number | null) => useBlossomStore.getState().setHoveredPetal(id),
+      flyPetal: (direction: PetalDirection, target?: PetalTarget) =>
+        useBlossomStore.getState().flyPetal(direction, target),
+      inspectPetal: (target?: PetalTarget, flip?: boolean) =>
+        useBlossomStore.getState().inspectPetal(target, flip),
+      followPetal: (target: number | null) => useBlossomStore.getState().followPetal(target),
+      setAutoOrbitCamera: (enabled: boolean) => useBlossomStore.getState().setAutoOrbitCamera(enabled),
+      undo: () => useBlossomStore.getState().undoLastAction(),
+      awakenMechanicalFlower: () => useBlossomStore.getState().awakenMechanicalFlower(),
+      skipIntro: () => useBlossomStore.getState().skipIntro(),
+      enterSandboxFromHello: () => useBlossomStore.getState().enterSandboxFromHello(),
+      replayIntro: () => useBlossomStore.getState().replayIntro(),
+      setIntroPhase: (phase: IntroPhase) => useBlossomStore.getState().setIntroPhase(phase),
+      execVoiceCommand: (text, opts) => voiceControl.execTranscript(text, opts),
       feedLandmarks: (landmarks, worldLandmarks, seconds, aspectRatio) =>
         handControl.feedSyntheticLandmarks(landmarks, worldLandmarks, seconds, aspectRatio),
     });
-  }, [handControl]);
+  }, [handControl, voiceControl]);
 
   return (
     <div className="app-shell">
       <BlossomCanvas />
-      <BlossomHud handControl={handControl} />
+      <BlossomHud handControl={handControl} voiceControl={voiceControl} />
     </div>
   );
 }

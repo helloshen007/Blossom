@@ -308,6 +308,7 @@ uniform float     uOpen;
 uniform float     uUseShadow;
 uniform float     uIsCollar;
 uniform float     uCutaway;
+uniform float     uMaterialize;
 uniform float     uResonanceWave;
 uniform float     uStartlePulse;
 uniform vec3      uKeyLightDir;
@@ -337,6 +338,16 @@ float sampleShadow2048(sampler2D depthTex, mat4 projMat, vec3 p) {
 }
 
 void main() {
+  // V3 第三幕：自下而上晶体扫光凝结实体（与表面粒子消散严格同波前）
+  float matEdgeGlow = 0.0;
+  if (uMaterialize < 0.999) {
+    if (uMaterialize <= 0.001) discard;
+    float waveRipple = sin(vLocal.x * 4.8 + vLocal.z * 4.8 + uTime * 2.2) * 0.09;
+    float scanY = mix(-2.25, 2.85, uMaterialize) + waveRipple;
+    if (vLocal.y > scanY + 0.08) discard;
+    matEdgeGlow = exp(-sq((vLocal.y - scanY) / 0.17));
+  }
+
   // 屏幕空间点阵透视：
   // 1) 基座外层镂空萼壳及外圈齿轮座护壁 (y ∈ [-1.38, -0.48], r > 0.545)
   // 2) 中央滑动驱动套环平坦腹板 (uIsCollar > 0.5, r ∈ [0.165, 0.71]，避开 3 座丝杠螺母与外缘 18 耳叉)，令正下方的行星齿轮组一目了然
@@ -476,6 +487,9 @@ void main() {
 
   float rimFresnel = peak(1.0 - NdotV, 4.2);
   col += mix(uCoreCool * 0.85, uCoreWarm, metal * 0.45) * edgeWear * rimFresnel * 0.28 * ao;
+  if (matEdgeGlow > 0.005) {
+    col += mix(uCoreCool, vec3(0.92, 0.97, 1.0), 0.55) * matEdgeGlow * 1.15;
+  }
 
   gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(1.52)), 1.0);
 }
@@ -494,6 +508,7 @@ attribute float aVein;
 varying vec2  vUv;
 varying float vThick;
 varying float vVein;
+varying float vSelectGlow;
 varying vec3  vLocal;
 varying vec3  vWorld;
 varying vec3  vNormalWorld;
@@ -504,6 +519,11 @@ void main() {
   vThick = aThickness;
   vVein = aVein;
   vPartPos = position;
+  vSelectGlow = 0.0;
+
+  #ifdef USE_INSTANCING_COLOR
+    vSelectGlow = instanceColor.r;
+  #endif
 
   vec4 local = vec4(position, 1.0);
   vec3 n = normal;
@@ -530,6 +550,7 @@ ${SHARED_GLSL}
 varying vec2  vUv;
 varying float vThick;
 varying float vVein;
+varying float vSelectGlow;
 varying vec3  vLocal;
 varying vec3  vWorld;
 varying vec3  vNormalWorld;
@@ -538,6 +559,7 @@ varying vec3  vPartPos;
 uniform float     uTime;
 uniform float     uOpen;
 uniform float     uFilmShift;
+uniform float     uMaterialize;
 uniform float     uResonanceWave;
 uniform float     uResonanceProg;
 uniform float     uStartlePulse;
@@ -551,6 +573,14 @@ uniform sampler2D uEnvSharp;
 uniform sampler2D uEnvRough;
 
 void main() {
+  float matEdgeGlow = 0.0;
+  if (uMaterialize < 0.999) {
+    if (uMaterialize <= 0.001) discard;
+    float waveRipple = sin(vLocal.x * 4.8 + vLocal.z * 4.8 + uTime * 2.2) * 0.09;
+    float scanY = mix(-2.25, 2.85, uMaterialize) + waveRipple;
+    if (vLocal.y > scanY + 0.08) discard;
+    matEdgeGlow = exp(-sq((vLocal.y - scanY) / 0.19));
+  }
   vec3 N = safeUnit(vNormalWorld) * (gl_FrontFacing ? 1.0 : -1.0);
   vec3 V = safeUnit(cameraPosition - vWorld);
   vec3 L_bh = safeUnit(uKeyLightDir);
@@ -626,12 +656,19 @@ void main() {
   if (pixelVein > 0.015) {
     float wave = 0.35 + 0.65 * pow(0.5 + 0.5 * sin((sPos * 10.5 + uSym * 3.0) - uTime * (2.2 + 1.8 * uOpen)), 2.0);
     float surge = exp(-sq((sPos - uResonanceProg) / 0.16)) * uResonanceWave * 3.15;
-    vec3 etchCol = mix(uCoreCool, uVeinTint, 0.72 + 0.26 * uOpen);
-    col += etchCol * pixelVein * (wave * (0.28 + 0.68 * uOpen) + surge) * (0.58 + 0.65 * rim);
+    float selPulse = vSelectGlow * (1.15 + 0.45 * sin(uTime * 4.2 - sPos * 5.0));
+    vec3 etchCol = mix(uCoreCool, uVeinTint, clamp(0.72 + 0.26 * uOpen + vSelectGlow * 0.25, 0.0, 1.0));
+    col += etchCol * pixelVein * (wave * (0.28 + 0.68 * uOpen) + surge + selPulse) * (0.58 + 0.65 * rim);
+  }
+  if (vSelectGlow > 0.01) {
+    col += uVeinTint * rim * vSelectGlow * 0.26;
+  }
+  if (matEdgeGlow > 0.005) {
+    col += mix(uCoreCool, vec3(0.95, 0.98, 1.0), 0.62) * matEdgeGlow * 1.25;
   }
 
-  float alpha = clamp(0.26 + 0.44 * opticalDepth + 0.56 * fresnel + 0.26 * pixelVein + 0.08 * vVein, 0.22, 0.95);
-  gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(1.44)), alpha);
+  float alpha = clamp(0.26 + 0.44 * opticalDepth + 0.56 * fresnel + 0.26 * pixelVein + 0.08 * vVein + 0.06 * vSelectGlow + 0.28 * matEdgeGlow, 0.22, 0.96);
+  gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(1.48)), alpha);
 }
 `;
 
@@ -663,12 +700,19 @@ varying vec3 vCamLocal;
 uniform float uTime;
 uniform float uOpen;
 uniform float uCharge;
+uniform float uMaterialize;
 uniform float uResonanceWave;
 uniform float uStartlePulse;
 uniform vec3  uCoreWarm;
 uniform vec3  uCoreCool;
 
 void main() {
+  if (uMaterialize < 0.999) {
+    if (uMaterialize <= 0.001) discard;
+    float scanY = mix(-2.25, 2.85, uMaterialize);
+    float worldSeedY = 0.80 + vLocalPos.y * 0.38;
+    if (worldSeedY > scanY + 0.08) discard;
+  }
   vec3 fdx = dFdx(vLocalPos);
   vec3 fdy = dFdy(vLocalPos);
   vec3 fc = cross(fdx, fdy);
@@ -722,7 +766,7 @@ void main() {
 `;
 
 /* ============================================================================
- * 4. 4,200 颗无散旋度流场（Curl-Noise）灵犀花粉光子流着色器（响应指尖/光标扰动与谐振升腾）
+ * 4. 4,200 颗粒子着色器：淡雅手写 Blossom（逐笔写出 + 果冻物理）→ 真实花表雕塑 → 外围轻盈星尘
  * ============================================================================ */
 export const pollenCurlVertex = /* glsl */ `
 ${SHARED_GLSL}
@@ -730,60 +774,139 @@ attribute float aSeed;
 attribute float aOrbit;
 attribute float aBand;
 attribute float aWarmth;
+attribute vec3  aTextPos;
+attribute float aStrokeProgress;
+attribute vec3  aFlowerPos;
+attribute vec3  aJellyOffset;
 
 uniform float uTime;
 uniform float uOpen;
 uniform float uPixelRatio;
+uniform float uIsMobile;
 uniform float uResonanceWave;
 uniform vec3  uFocusLocal;
 uniform vec3  uPollenCool;
 uniform vec3  uPollenWarm;
+uniform float uWriteProgress;
+uniform float uMorphToFlower;
+uniform float uMaterialize;
+uniform float uInvRootYaw;
 
 varying vec3  vColor;
 varying float vAlpha;
+varying float vCrisp;
+varying float vScanGlow;
+
+// 五段淡雅莫兰迪冷光色带：沿 Blossom 真实书写路径连续平滑插值，无色块断层
+vec3 sampleBlossomGradient(float t) {
+  vec3 c0 = vec3(0.561, 0.839, 0.784); // #8FD6C8 淡薄荷冰青
+  vec3 c1 = vec3(0.612, 0.784, 0.910); // #9CC8E8 柔雾月光蓝
+  vec3 c2 = vec3(0.722, 0.706, 0.910); // #B8B4E8 浅丁香雾紫
+  vec3 c3 = vec3(0.839, 0.706, 0.808); // #D6B4CE 淡烟雾粉
+  vec3 c4 = vec3(0.608, 0.737, 0.878); // #9BBCE0 柔雾冰蓝
+
+  float x = clamp(t, 0.0, 1.0);
+  if (x < 0.25) return mix(c0, c1, smoothstep(0.0, 0.25, x));
+  if (x < 0.52) return mix(c1, c2, smoothstep(0.25, 0.52, x));
+  if (x < 0.78) return mix(c2, c3, smoothstep(0.52, 0.78, x));
+  return mix(c3, c4, smoothstep(0.78, 1.0, x));
+}
 
 void main() {
-  float rate = (0.055 + 0.045 * fract(aSeed * 13.7)) * (1.0 + 0.65 * uResonanceWave);
-  float life = fract(aSeed + uTime * rate * (0.35 + 0.95 * uOpen));
+  // 1) 外围轻盈冷色星尘轨道（实体显现后仅在花冠外围 2.15..3.85 区间微弱漂浮，不遮挡花瓣）
+  float rate = (0.032 + 0.028 * fract(aSeed * 13.7)) * (1.0 + 0.45 * uResonanceWave);
+  float life = fract(aSeed + uTime * rate);
+  float angle = aOrbit + life * 2.4 + uTime * (0.14 + 0.08 * aBand);
+  float outerR = mix(2.15, 3.85, fract(aSeed * 7.3)) + 0.25 * uOpen;
+  float outerY = -0.85 + fract(aSeed * 11.7) * 3.55 + sin(uTime * 0.9 + aOrbit) * 0.14;
+  vec3 dustPos = vec3(cos(angle) * outerR, outerY, sin(angle) * outerR);
 
-  float openSpan = mix(0.26, 2.85 + 0.38 * uResonanceWave, pow(uOpen, 0.85));
-  float angle = aOrbit + life * (3.6 + 2.2 * aBand) + uTime * (0.22 + 0.14 * aBand);
-
-  float bloomCurve = sin(life * 3.14159265);
-  float radial = (0.12 + openSpan * pow(life, 0.68) * (0.55 + 0.55 * bloomCurve)) * (0.65 + 0.55 * fract(aSeed * 7.1));
-  float height = 0.68 + mix(-0.18, (2.45 + 0.45 * uResonanceWave) * uOpen + 0.35, pow(life, 0.82))
-               + 0.28 * uOpen * sin(angle * 2.0 + life * 4.0) * bloomCurve;
-
-  float petalChannel = 1.0 + 0.16 * uOpen * cos(angle * 6.0 - life * 3.0);
-  radial *= petalChannel;
-
-  vec3 p = vec3(cos(angle) * radial, height, sin(angle) * radial);
-
-  // 指尖 / 光标掠过花冠时拨动光子流场的灵犀旋涡交互（NaN 安全）
-  vec3 fromFocus = p - uFocusLocal;
+  vec3 fromFocus = dustPos - uFocusLocal;
   float dFocus = max(length(fromFocus), 1e-3);
-  float wake = exp(-dFocus * 0.62) * uOpen;
+  float wake = exp(-dFocus * 0.72) * uOpen * smoothstep(0.65, 1.0, uMaterialize);
   vec3 swirlDir = safeUnit(cross(vec3(0.0, 1.0, 0.0), fromFocus));
-  p += (fromFocus / dFocus) * (wake * 0.72) + swirlDir * (wake * 0.54);
+  dustPos += (fromFocus / dFocus) * (wake * 0.48) + swirlDir * (wake * 0.36);
+
+  // 2) 第一幕：真实手写 Blossom（按累计弧长逐笔写出 + 欠阻尼果冻弹簧位移）
+  float writeP = clamp(uWriteProgress, 0.0, 1.0);
+  // uWriteProgress 为 0 时严格全黑不可见；随书写推进沿笔画顺序平滑浮现
+  float writeReveal = writeP <= 0.001
+    ? 0.0
+    : smoothstep(aStrokeProgress - 0.008, aStrokeProgress + 0.034, writeP * 1.036);
+  float nibGlow = exp(-sq((writeP - aStrokeProgress) / 0.028)) * step(0.004, writeP) * step(writeP, 0.996);
+
+  float floatY = sin(uTime * 1.65 + aStrokeProgress * 7.5 + aSeed * 6.2831) * 0.016;
+  float floatZ = cos(uTime * 1.25 + aTextPos.y * 1.5 + aSeed * 9.4247) * 0.018;
+  vec3 wordWorld = aTextPos + vec3(0.0, floatY, floatZ) + aJellyOffset * writeReveal;
+  float jellyEnergy = clamp(length(aJellyOffset) * 1.85, 0.0, 1.0) * writeReveal;
+
+  // 抵消 rootRef 旋转，使 Blossom 在第一幕始终正面朝向观察者
+  float cs = cos(uInvRootYaw);
+  float sn = sin(uInvRootYaw);
+  vec3 wordLocal = vec3(
+    wordWorld.x * cs + wordWorld.z * sn,
+    wordWorld.y,
+    -wordWorld.x * sn + wordWorld.z * cs
+  );
+
+  // 3) 第二幕：按空间噪声错峰，4,200 颗粒子沿柔和弧线飞抵真实机械花表面坐标 aFlowerPos
+  float noiseDelay = fract(sin(dot(aTextPos.xy, vec2(12.9898, 78.233)) + aSeed * 43.7) * 43758.5453) * 0.36;
+  float morphT = smoothstep(noiseDelay, noiseDelay + 0.64, clamp(uMorphToFlower, 0.0, 1.0));
+  float arcLift = sin(morphT * 3.14159265);
+  float swirlAng = (aSeed * 6.28318 + aOrbit * 0.5) * arcLift;
+  vec3 arcOffset = vec3(cos(swirlAng) * 0.42, 0.24 * sin(aSeed * 19.0), sin(swirlAng) * 0.42) * arcLift;
+  vec3 flowerSculptPos = mix(wordLocal, aFlowerPos, morphT) + arcOffset;
+
+  // 4) 第三幕：自下而上扫光凝结，扫过之处粒子化作外围轻盈冷色星尘（仅保留约 34% 粒子可见）
+  float scanY = mix(-2.25, 2.85, clamp(uMaterialize, 0.0, 1.0));
+  float passedWave = smoothstep(scanY - 0.45, scanY + 0.12, aFlowerPos.y);
+  float dustBlend = clamp(uMaterialize, 0.0, 1.0) > 0.001
+    ? smoothstep(0.0, 1.0, (1.0 - passedWave) * clamp(uMaterialize * 1.18, 0.0, 1.0))
+    : 0.0;
+  float edgeFlash = exp(-sq((aFlowerPos.y - scanY) / 0.22)) * step(0.005, uMaterialize) * step(uMaterialize, 0.995);
+
+  vec3 p = mix(flowerSculptPos, dustPos, dustBlend * dustBlend);
+  p += normalize(aFlowerPos + vec3(0.0, 0.001, 0.0)) * (edgeFlash * 0.12);
 
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   float depth = max(-mv.z, 1e-3);
+  float persp = clamp(9.5 / depth, 0.45, 2.0);
 
-  float fade = smoothstep(0.0, 0.12, life) * pow(max(1.0 - life, 0.0), 1.45);
-  float twinkle = 0.72 + 0.28 * sin(uTime * 3.4 + aSeed * 41.0);
-  float baseVis = mix(0.20, 0.92, uOpen);
+  float wordStage = 1.0 - smoothstep(0.0, 0.55, uMorphToFlower);
+  float sculptStage = smoothstep(0.0, 0.55, uMorphToFlower) * (1.0 - dustBlend);
+  float dustStage = dustBlend;
 
-  float sz = (0.65 + 1.35 * fract(aSeed * 19.3) + 0.85 * wake + 0.35 * uResonanceWave) * (1.0 - 0.35 * life)
-           * uPixelRatio * clamp(11.0 / depth, 0.35, 2.4);
-  gl_PointSize = clamp(sz * 2.2, 1.2, 19.0);
+  // 尺寸分级：Blossom 珠粒圆润清晰（笔尖处轻微缩放弹出）；花表雕塑精致锐利；实化后星尘克制
+  float writePop = mix(0.42, 1.0, writeReveal) + nibGlow * 0.22;
+  float pxWordBase = uIsMobile > 0.5 ? mix(5.2, 7.6, fract(aSeed * 19.3)) : mix(5.8, 8.6, fract(aSeed * 19.3));
+  float pxWord = (pxWordBase + jellyEnergy * 1.6) * writePop;
+  float pxSculpt = mix(3.0, 5.0, fract(aSeed * 19.3)) + edgeFlash * 2.4;
+  float pxDustMax = uIsMobile > 0.5 ? 3.2 : 4.4;
+  float pxDust = mix(1.4, pxDustMax, fract(aSeed * 19.3)) + wake * 1.1;
+
+  float targetPx = pxWord * wordStage + pxSculpt * sculptStage + pxDust * dustStage;
+  float maxCap = mix(uIsMobile > 0.5 ? 9.0 : 11.2, pxDustMax, dustStage);
+  gl_PointSize = clamp(targetPx * mix(0.76, 1.0, persp * 0.5) * min(uPixelRatio, 2.0), 1.0, maxCap * min(uPixelRatio, 2.0));
   gl_Position = projectionMatrix * mv;
 
-  vec3 warmPeak = vec3(0.98, 0.92, 0.82);
-  vec3 c = mix(uPollenCool, uPollenWarm, aWarmth);
-  c = mix(c, warmPeak, (1.0 - life) * 0.52 + wake * 0.48 + uResonanceWave * 0.28);
+  // 透明度分级：书写阶段按 writeReveal 严格控制显现，NormalBlending 下颗粒边缘清透不糊白
+  float twinkle = 0.84 + 0.16 * sin(uTime * 2.4 + aSeed * 37.0);
+  float keepDust = step(0.66, aSeed);
+  float alphaWord = writeReveal * (0.76 + 0.14 * twinkle + nibGlow * 0.10 + jellyEnergy * 0.08);
+  float alphaSculpt = (0.72 + 0.20 * twinkle) * (1.0 + 0.35 * edgeFlash);
+  float alphaDust = keepDust * twinkle * (0.24 + 0.20 * uOpen + 0.34 * wake + 0.22 * uResonanceWave) * (uIsMobile > 0.5 ? 0.72 : 1.0);
+  vAlpha = clamp(alphaWord * wordStage + alphaSculpt * sculptStage + alphaDust * dustStage, 0.0, 0.96);
 
-  vColor = c;
-  vAlpha = fade * twinkle * baseVis;
+  // 淡雅五段渐变 → 塑形阶段平滑过渡到当前矿物主题色
+  vec3 cWord = sampleBlossomGradient(aStrokeProgress);
+  // 笔尖与果冻波浪处仅提亮 10–14% 柔润珠光，绝不越过 Bloom 0.88 阈值导致刺眼纯白
+  cWord = mix(cWord, vec3(0.86, 0.91, 0.95), nibGlow * 0.26 + jellyEnergy * 0.22);
+  vec3 cSculpt = mix(uPollenCool, mix(uPollenWarm, vec3(0.88, 0.94, 0.98), 0.45), 0.32 + 0.50 * edgeFlash);
+  vec3 cDust = mix(uPollenCool, uPollenWarm, aWarmth * 0.65 + wake * 0.35);
+
+  vColor = cWord * wordStage + cSculpt * sculptStage + cDust * dustStage;
+  vCrisp = clamp(wordStage * 0.92 + sculptStage * 0.78 + dustStage * 0.45, 0.0, 1.0);
+  vScanGlow = edgeFlash * (1.0 - dustStage * 0.5);
 }
 `;
 
@@ -792,15 +915,20 @@ precision highp float;
 
 varying vec3  vColor;
 varying float vAlpha;
+varying float vCrisp;
+varying float vScanGlow;
 
 void main() {
-  if (vAlpha <= 0.003) discard;
+  if (vAlpha <= 0.005) discard;
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   float d2 = dot(p, p);
   if (d2 > 1.0) discard;
-  float core = exp(-d2 * 18.0);
-  float halo = exp(-d2 * 4.2) * 0.24;
-  vec3 c = vColor * vAlpha * (core + halo) * (1.0 - d2);
-  gl_FragColor = vec4(clamp(c, vec3(0.0), vec3(1.42)), 1.0);
+
+  // NormalBlending 缎面珠粒质感：外缘柔润抗锯齿，中心微弱珠光（开场亮度严格 <= 0.84 低于 Bloom 0.88 阈值，绝不刺眼发白）
+  float bead = smoothstep(1.0, mix(0.22, 0.48, vCrisp), d2);
+  float satinCore = exp(-d2 * 5.2) * 0.14;
+  vec3 col = vColor * (0.76 + satinCore) + vec3(0.18, 0.22, 0.28) * vScanGlow * 0.85;
+  float maxLum = mix(0.84, 1.16, clamp(vScanGlow, 0.0, 1.0));
+  gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(maxLum)), clamp(vAlpha * bead, 0.0, 0.94));
 }
 `;

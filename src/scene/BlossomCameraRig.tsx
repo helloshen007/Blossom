@@ -16,29 +16,70 @@ interface PresetPose {
 const PRESETS: Record<CameraPresetId, PresetPose> = {
   crown: {
     azimuth: 0.24,
-    polar: 1.21, // ~20° 斜俯视，完整纳构三层 18 瓣花冠与底部尖碑及反重力铅垂光针（与底栏留出从容呼吸余量）
+    polar: 1.21,
     distance: 8.55,
     targetY: -0.14,
   },
   core: {
     azimuth: 0.16,
-    polar: 1.06, // 微距凝视中央三轴 Cardan 万向节与 14 切面双锥全息晶核
+    polar: 1.06,
     distance: 3.25,
     targetY: 0.74,
   },
   mechanism: {
-    azimuth: 1.18, // 3/4 精密钟表检视方位：正对 75° 瑞士擒纵狭缝与液压套筒；开启传动透视时直视太阳轮、行星轮与丝杠啮合
+    azimuth: 1.18,
     polar: 1.18,
     distance: 3.68,
     targetY: -0.98,
   },
+  gears: {
+    azimuth: 0.52,
+    polar: 0.88,
+    distance: 2.95,
+    targetY: -1.16,
+  },
+  escapement: {
+    azimuth: 1.31, // 正对 75° 瑞士擒纵观察窗
+    polar: 1.36,
+    distance: 2.55,
+    targetY: -0.92,
+  },
+  screws: {
+    azimuth: 0.04,
+    polar: 1.26,
+    distance: 3.05,
+    targetY: -0.88,
+  },
+  hydraulics: {
+    azimuth: 0.38,
+    polar: 1.14,
+    distance: 3.85,
+    targetY: -0.32,
+  },
+  top: {
+    azimuth: 0.24,
+    polar: 0.24,
+    distance: 8.15,
+    targetY: 0.12,
+  },
+  low: {
+    azimuth: 0.24,
+    polar: 1.78,
+    distance: 7.95,
+    targetY: 0.10,
+  },
 };
+
+const _helloPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.32);
+const _helloRaycaster = new THREE.Raycaster();
+const _helloNdc = new THREE.Vector2();
+const _helloHit = new THREE.Vector3();
 
 /**
  * 360° 全阻尼 3D 透视环绕相机控制器：
- * - 全程指数阻尼 THREE.MathUtils.damp 过渡（零瞬移、零弹簧过冲）
- * - 自动适配窄屏/竖屏视口比例，确保完整机械莲华在 390x844 竖屏至 1440x900 宽屏均构图从容
- * - 支持左键/单指拖拽环绕、滚轮/双指缩放、三机位平滑巡航、手掌空间微视差，且与花心长按蓄能无冲突
+ * - 支持九大部位微距直达（花冠全景 / 圣核 / 机芯 / 行星齿轮 / 瑞士擒纵 / 丝杠 / 液压连杆 / 俯视 / 仰视）
+ * - 支持单瓣伴飞追踪摄影（followPetalId）与环绕展示（autoOrbitCamera）
+ * - 开场粒子 Hello 阶段实时将鼠标/指尖投影至 Hello 平面驱动三维弹性拨动
  */
 export function BlossomCameraRig() {
   const { camera, gl, size } = useThree();
@@ -47,12 +88,16 @@ export function BlossomCameraRig() {
     targetAz: PRESETS.crown.azimuth,
     targetPolar: PRESETS.crown.polar,
     targetDist: PRESETS.crown.distance,
+    targetLookX: 0,
     targetLookY: PRESETS.crown.targetY,
+    targetLookZ: 0,
 
     curAz: PRESETS.crown.azimuth,
     curPolar: PRESETS.crown.polar,
     curDist: PRESETS.crown.distance,
+    curLookX: 0,
     curLookY: PRESETS.crown.targetY,
+    curLookZ: 0,
 
     parallaxAz: 0,
     parallaxPolar: 0,
@@ -67,6 +112,8 @@ export function BlossomCameraRig() {
     dragMovedPx: 0,
     pinchStartDist: 0,
     pinchStartCamDist: PRESETS.crown.distance,
+    prevHelloX: 99,
+    prevHelloY: 99,
   });
 
   const lookTarget = useRef(new THREE.Vector3(0, PRESETS.crown.targetY, 0));
@@ -87,6 +134,12 @@ export function BlossomCameraRig() {
       updateNdc(e.clientX, e.clientY);
       activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
+      // V3 第一幕 Hello 交互阶段：单指/鼠标滑动完全用于果冻拨动粒子，不旋转相机
+      const phase = useBlossomStore.getState().introPhase;
+      if (phase !== 'done') {
+        return;
+      }
+
       if (activeTouches.size === 2) {
         const pts = [...activeTouches.values()];
         rig.current.pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -103,7 +156,6 @@ export function BlossomCameraRig() {
       rig.current.lastY = e.clientY;
       rig.current.dragMovedPx = 0;
 
-      // 若按在画面中央圣核附近区域，预备长按蓄能（一旦拖动超过 6px 立即转为纯粹旋转视角，互不干扰！）
       const ndcR = Math.hypot(liveTelemetry.pointerNdcX, liveTelemetry.pointerNdcY - 0.08);
       if (ndcR < 0.22) {
         liveTelemetry.pointerDownOnCore = true;
@@ -124,7 +176,7 @@ export function BlossomCameraRig() {
         const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         if (rig.current.pinchStartDist > 12 && d > 12) {
           const ratio = rig.current.pinchStartDist / d;
-          rig.current.targetDist = clamp(rig.current.pinchStartCamDist * ratio, 2.45, 14.5);
+          rig.current.targetDist = clamp(rig.current.pinchStartCamDist * ratio, 2.2, 14.8);
         }
         return;
       }
@@ -143,7 +195,7 @@ export function BlossomCameraRig() {
 
       const rotScale = 0.0052;
       rig.current.targetAz -= dx * rotScale;
-      rig.current.targetPolar = clamp(rig.current.targetPolar - dy * rotScale, 0.22, 2.52);
+      rig.current.targetPolar = clamp(rig.current.targetPolar - dy * rotScale, 0.2, 2.52);
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -170,13 +222,18 @@ export function BlossomCameraRig() {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const factor = Math.exp(clamp(e.deltaY, -180, 180) * 0.0011);
-      rig.current.targetDist = clamp(rig.current.targetDist * factor, 2.45, 14.5);
+      rig.current.targetDist = clamp(rig.current.targetDist * factor, 2.2, 14.8);
     };
 
     const onDoubleClick = (e: MouseEvent) => {
+      const phase = useBlossomStore.getState().introPhase;
+      if (phase === 'hello') {
+        useBlossomStore.getState().awakenMechanicalFlower();
+        return;
+      }
+      if (phase !== 'done') return;
       updateNdc(e.clientX, e.clientY);
       const ndcR = Math.hypot(liveTelemetry.pointerNdcX, liveTelemetry.pointerNdcY);
-      // 双击花冠区域触发含羞应激护核演示；双击空白边缘复位视角
       if (ndcR < 0.45 && liveTelemetry.masterOpenness > 0.35) {
         useBlossomStore.getState().triggerStartleReflex();
       } else {
@@ -184,7 +241,6 @@ export function BlossomCameraRig() {
       }
     };
 
-    // 长按花心判定定时器（按住不动 220ms 进入发条上弦蓄能）
     const holdInterval = window.setInterval(() => {
       if (liveTelemetry.pointerDownOnCore && rig.current.dragMovedPx <= 6 && !liveTelemetry.isChargingInput) {
         useBlossomStore.getState().setChargingInput(true);
@@ -216,66 +272,150 @@ export function BlossomCameraRig() {
     const r = rig.current;
     const store = useBlossomStore.getState();
 
-    // 响应精确自定义观测机位（用于一致的跨轮次 A/B 视觉验收及微距检视）
+    // V3 第一幕果冻 Hello 平面投影（实时输出准确世界位置与划动速度给欠阻尼弹簧物理引擎）
+    if (store.introPhase === 'hello' && liveTelemetry.pointerActive) {
+      _helloNdc.set(liveTelemetry.pointerNdcX, liveTelemetry.pointerNdcY);
+      _helloRaycaster.setFromCamera(_helloNdc, camera);
+      const hit = _helloRaycaster.ray.intersectPlane(_helloPlane, _helloHit);
+      if (hit && Math.abs(_helloHit.x) < 6.5 && Math.abs(_helloHit.y - 0.14) < 4.5) {
+        const vx = r.prevHelloX < 50 ? clamp((_helloHit.x - r.prevHelloX) / Math.max(dt, 0.008), -16, 16) : 0;
+        const vy = r.prevHelloY < 50 ? clamp((_helloHit.y - r.prevHelloY) / Math.max(dt, 0.008), -16, 16) : 0;
+        r.prevHelloX = _helloHit.x;
+        r.prevHelloY = _helloHit.y;
+        liveTelemetry.helloPointerActive = true;
+        liveTelemetry.helloFocus[0] = _helloHit.x;
+        liveTelemetry.helloFocus[1] = _helloHit.y;
+        liveTelemetry.helloFocus[2] = _helloHit.z;
+        liveTelemetry.helloVel[0] = damp(liveTelemetry.helloVel[0], vx, 18, dt);
+        liveTelemetry.helloVel[1] = damp(liveTelemetry.helloVel[1], vy, 18, dt);
+      } else {
+        liveTelemetry.helloPointerActive = false;
+      }
+    } else {
+      r.prevHelloX = 99;
+      r.prevHelloY = 99;
+      liveTelemetry.helloPointerActive = false;
+      liveTelemetry.helloFocus[0] = 99;
+      liveTelemetry.helloFocus[1] = 99;
+      liveTelemetry.helloVel[0] = damp(liveTelemetry.helloVel[0], 0, 10, dt);
+      liveTelemetry.helloVel[1] = damp(liveTelemetry.helloVel[1], 0, 10, dt);
+    }
+
     if (r.lastCustomSeq !== liveTelemetry.customCameraSeq && liveTelemetry.customCameraPose) {
       r.lastCustomSeq = liveTelemetry.customCameraSeq;
       const cp = liveTelemetry.customCameraPose;
       r.targetAz = cp.azimuth;
       r.targetPolar = cp.polar;
       r.targetDist = cp.distance;
+      r.targetLookX = 0;
       r.targetLookY = cp.targetY;
+      r.targetLookZ = 0;
       if (cp.immediate || store.reducedMotion) {
         r.curAz = cp.azimuth;
         r.curPolar = cp.polar;
         r.curDist = cp.distance;
+        r.curLookX = 0;
         r.curLookY = cp.targetY;
+        r.curLookZ = 0;
       }
     }
 
-    // 响应三机位巡航或视角复位请求
     if (r.lastReqSeq !== liveTelemetry.cameraRequestSeq) {
       r.lastReqSeq = liveTelemetry.cameraRequestSeq;
       const p = PRESETS[store.cameraPreset];
-      // 将目标方位角就近对齐当前圈数，避免绕远旋转一整圈
       const turns = Math.round((r.curAz - p.azimuth) / (Math.PI * 2));
       r.targetAz = p.azimuth + turns * Math.PI * 2;
       r.targetPolar = p.polar;
       r.targetDist = p.distance;
+      r.targetLookX = 0;
       r.targetLookY = p.targetY;
+      r.targetLookZ = 0;
       if (store.reducedMotion) {
         r.curAz = r.targetAz;
         r.curPolar = r.targetPolar;
         r.curDist = r.targetDist;
+        r.curLookX = 0;
         r.curLookY = r.targetLookY;
+        r.curLookZ = 0;
       }
     }
 
-    // 摄像头手势追踪时赋予极克制的手掌空间微视差（如同透过深空展柜观察立体圣物）
+    // 环绕展示模式
+    if (store.autoOrbitCamera && !r.dragging && !store.reducedMotion) {
+      r.targetAz += dt * 0.28 * liveTelemetry.curSpeedScale;
+    }
+
+    // 单瓣伴飞追踪摄影：平滑锁定目标花瓣世界坐标，镜头无跳变、不遮挡
+    if (store.followPetalId !== null) {
+      const p = liveTelemetry.petals[store.followPetalId];
+      if (p) {
+        r.targetLookX = p.pos[0] * 0.72;
+        r.targetLookY = clamp(p.pos[1], -0.4, 2.6);
+        r.targetLookZ = p.pos[2] * 0.72;
+        if (!r.dragging) {
+          r.targetDist = 3.85;
+          r.targetPolar = clamp(1.18 - p.pos[1] * 0.08, 0.55, 1.65);
+        }
+      }
+    } else {
+      r.targetLookX = 0;
+      r.targetLookZ = 0;
+    }
+
+    // 序列合体单瓣锁扣微震动衰减
+    liveTelemetry.cameraImpulse = damp(liveTelemetry.cameraImpulse, 0, 12.0, dt);
+    const impulseOffset = store.reducedMotion ? 0 : -liveTelemetry.cameraImpulse * 0.14;
+
     const hand = liveTelemetry.hand;
     const wantParallaxAz = hand.detected && !store.reducedMotion ? hand.palmNdcX * 0.11 : 0;
     const wantParallaxPolar = hand.detected && !store.reducedMotion ? -hand.palmNdcY * 0.08 : 0;
     r.parallaxAz = damp(r.parallaxAz, wantParallaxAz, 3.8, dt);
     r.parallaxPolar = damp(r.parallaxPolar, wantParallaxPolar, 3.8, dt);
 
-    // 窄屏（如 390x844 竖屏）自动按宽高比温和拉远相机，确保盛开时 7.1 单位花冠左右零裁切
     const aspect = size.width / Math.max(size.height, 1);
-    const aspectScale = aspect < 1.05 ? clamp(1.04 / Math.max(aspect, 0.42), 1.0, 1.72) : 1.0;
+    const isIntroWord = store.introPhase === 'hello';
+    // 开场 Blossom 阶段采用正面居中构图：桌面宽阔大气（约占屏宽 64%），手机竖屏按视锥宽度动态拉距保证 7 个字母完整不裁切、不强行缩字
+    const aspectScale = isIntroWord
+      ? aspect < 1.24
+        ? clamp(1.28 / Math.max(aspect, 0.38), 1.0, 2.78)
+        : 1.0
+      : aspect < 1.05
+        ? clamp(1.04 / Math.max(aspect, 0.42), 1.0, 1.72)
+        : 1.0;
 
-    r.curAz = damp(r.curAz, r.targetAz, 5.2, dt);
-    r.curPolar = damp(r.curPolar, r.targetPolar, 5.2, dt);
-    r.curDist = damp(r.curDist, r.targetDist * aspectScale, 5.2, dt);
-    r.curLookY = damp(r.curLookY, r.targetLookY, 5.0, dt);
+    const explodeScale =
+      !isIntroWord && store.cameraPreset === 'crown' && store.followPetalId === null
+        ? liveTelemetry.blueprintBlend > 0.05
+          ? 1.0 + 0.28 * liveTelemetry.blueprintBlend
+          : liveTelemetry.disassembledCount > 0
+            ? 1.18
+            : 1.0
+        : 1.0;
 
-    const finalAz = r.curAz + r.parallaxAz;
-    const finalPolar = clamp(r.curPolar + r.parallaxPolar, 0.18, 2.58);
+    const goalAz = isIntroWord ? 0 : r.targetAz;
+    const goalPolar = isIntroWord ? Math.PI * 0.5 : r.targetPolar;
+    const goalDist = (isIntroWord ? 6.65 : r.targetDist) * aspectScale * explodeScale + impulseOffset;
+    const goalLookX = isIntroWord ? 0 : r.targetLookX;
+    const goalLookY = isIntroWord ? 0.14 : r.targetLookY;
+    const goalLookZ = isIntroWord ? 0 : r.targetLookZ;
+
+    r.curAz = damp(r.curAz, goalAz, isIntroWord ? 7.2 : 5.2, dt);
+    r.curPolar = damp(r.curPolar, goalPolar, isIntroWord ? 7.2 : 5.2, dt);
+    r.curDist = damp(r.curDist, goalDist, isIntroWord ? 6.5 : 4.6, dt);
+    r.curLookX = damp(r.curLookX, goalLookX, 5.5, dt);
+    r.curLookY = damp(r.curLookY, goalLookY, 5.5, dt);
+    r.curLookZ = damp(r.curLookZ, goalLookZ, 5.5, dt);
+
+    const finalAz = r.curAz + (isIntroWord ? 0 : r.parallaxAz);
+    const finalPolar = clamp(r.curPolar + (isIntroWord ? 0 : r.parallaxPolar), 0.18, 2.58);
     const sinP = Math.sin(finalPolar);
 
     camera.position.set(
-      sinP * Math.sin(finalAz) * r.curDist,
+      r.curLookX + sinP * Math.sin(finalAz) * r.curDist,
       r.curLookY + Math.cos(finalPolar) * r.curDist,
-      sinP * Math.cos(finalAz) * r.curDist,
+      r.curLookZ + sinP * Math.cos(finalAz) * r.curDist,
     );
-    lookTarget.current.set(0, r.curLookY, 0);
+    lookTarget.current.set(r.curLookX, r.curLookY, r.curLookZ);
     camera.lookAt(lookTarget.current);
   });
 

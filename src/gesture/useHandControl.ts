@@ -182,6 +182,9 @@ export function useHandControl(): HandControlHandle {
       liveTelemetry.hand = tel;
 
       if (tel.detected) {
+        if (store.danceMode) {
+          store.setDanceMode(false);
+        }
         store.setOpennessUnified(tel.openness, { manual: false });
         store.setChargingInput(tel.isPinching);
         if (tel.isStartleTriggered) {
