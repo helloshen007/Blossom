@@ -44,12 +44,14 @@ export function useVoiceControl(engineOverride?: VoiceEngine): VoiceControlHandl
 
       const st = useBlossomStore.getState();
       const giftPassphrase =
-        st.appMode !== 'main' && st.introPhase === 'done' && st.giftCardStage === 'closed'
+        st.appMode !== 'main' &&
+        st.introPhase === 'done' &&
+        (st.giftCardStage === 'closed' || st.giftCardStage === 'passphrase')
           ? st.activeGift?.passphrase
           : undefined;
       const parsed = parseVoiceCandidates(candidates, { giftPassphrase });
       if (!parsed) {
-        if (isFinal) {
+        if (isFinal && st.giftCardStage !== 'passphrase') {
           st.pushVoiceEcho(text || parsedTextFallback(candidates), '没太听清，试试说「打开」「拆开」「看齿轮」「换个颜色」');
         }
         return false;

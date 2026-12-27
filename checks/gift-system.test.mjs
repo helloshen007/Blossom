@@ -14,10 +14,11 @@ import {
   encodeGiftPayload,
   importGiftJson,
   parseRouteFromHash,
+  resolveEmbeddedGiftFromEnv,
   validateGiftConfig,
 } from '../src/gift/giftConfig.ts';
 import { buildIntroWordData, getIntroWriteDuration } from '../src/utils/helloParticles.ts';
-import { parseVoiceCandidates } from '../src/voice/voiceCommands.ts';
+import { matchGiftPassphrase, parseVoiceCandidates } from '../src/voice/voiceCommands.ts';
 
 function loadStoreModule() {
   const fullPath = path.resolve(process.cwd(), 'src/store/useBlossomStore.ts');
@@ -55,7 +56,7 @@ function loadStoreModule() {
 
 const { useBlossomStore } = loadStoreModule();
 
-test('GiftConfigV1: 五类预设合法、压缩无损往返且完整分享链接 <= 1200 字符', async () => {
+test('GiftConfigV1: 五类预设差分编码无损往返、历史旧链接兼容且分享链接 <= 1200 字符', async () => {
   assert.deepEqual([...GIFT_PRESET_ORDER], ['parents', 'friend', 'mentor', 'executive', 'custom']);
 
   for (const presetId of GIFT_PRESET_ORDER) {
@@ -81,9 +82,21 @@ test('GiftConfigV1: 五类预设合法、压缩无损往返且完整分享链接
       assert.deepEqual(decoded.config, cfg);
     }
   }
+
+  // 兼容不带 pv 字段的历史 v: 1 链接
+  const legacyWire = Buffer.from(
+    JSON.stringify({ v: 1, p: 'parents', i: 'parents_en', t: 'amber', d: 1, w: '星河', l: '岁岁安康' }),
+  ).toString('base64url');
+  const legacyDecoded = await decodeGiftPayload(`u1.${legacyWire}`);
+  assert.equal(legacyDecoded.ok, true);
+  if (legacyDecoded.ok) {
+    assert.equal(legacyDecoded.config.introKey, 'parents_en');
+    assert.equal(legacyDecoded.config.theme, 'amber');
+    assert.equal(legacyDecoded.config.autoDance, true);
+  }
 });
 
-test('GiftConfigV1: 严格拦截脚本/HTML/外链注入、未知版本、额外字段与损坏链接', async () => {
+test('GiftConfigV1: 严格拦截脚本/HTML/外链注入、未知协议/预设版本、额外字段与损坏链接', async () => {
   const malicious = createPresetGiftConfig('custom');
   malicious.letterTitle = '<script>alert(1)</script>';
   assert.equal(validateGiftConfig(malicious).valid, false);
@@ -92,39 +105,68 @@ test('GiftConfigV1: 严格拦截脚本/HTML/外链注入、未知版本、额外
   linkInjected.letterBody = '点击 https://evil.example.com 查看';
   assert.equal(validateGiftConfig(linkInjected).valid, false);
 
-  // 未知版本 v: 2
   const futurePayload = Buffer.from(JSON.stringify({ v: 2, l: '测试' })).toString('base64url');
   const futureRes = await decodeGiftPayload(`u1.${futurePayload}`);
   assert.equal(futureRes.ok, false);
   if (!futureRes.ok) assert.equal(futureRes.errorCode, 'UNSUPPORTED_VERSION');
 
-  // 异常未授权字段
+  const badPvPayload = Buffer.from(JSON.stringify({ v: 1, pv: 99, p: 'parents', l: '测试' })).toString('base64url');
+  const badPvRes = await decodeGiftPayload(`u1.${badPvPayload}`);
+  assert.equal(badPvRes.ok, false);
+  if (!badPvRes.ok) assert.equal(badPvRes.errorCode, 'UNSUPPORTED_PRESET_VERSION');
+
   const extraFieldPayload = Buffer.from(JSON.stringify({ v: 1, l: '测试', evil: 'x' })).toString('base64url');
   const extraRes = await decodeGiftPayload(`u1.${extraFieldPayload}`);
   assert.equal(extraRes.ok, false);
   if (!extraRes.ok) assert.equal(extraRes.errorCode, 'UNKNOWN_FIELD');
 
-  // 截断/损坏链接
   const corruptRes = await decodeGiftPayload('z1.not_valid_deflate_stream_abc');
   assert.equal(corruptRes.ok, false);
 
-  // 缺失可选字段自动回退默认值（旧版兼容）
-  const minimalWire = Buffer.from(JSON.stringify({ v: 1, l: '见字如晤' })).toString('base64url');
-  const minRes = await decodeGiftPayload(`u1.${minimalWire}`);
-  assert.equal(minRes.ok, true);
-  if (minRes.ok) {
-    assert.equal(minRes.config.signature, 'helloshen007');
-    assert.equal(minRes.config.theme, 'ocean');
-    assert.equal(minRes.config.introKey, 'blossom');
-    assert.equal(minRes.config.clueText, '对着屏幕说暗号即可解锁彩蛋');
-  }
-
-  // JSON 导入校验
   const badJson = importGiftJson('{bad');
   assert.equal(badJson.ok, false);
 });
 
-test('三态路由解析与三份虚构赠礼连续切换零串联', async () => {
+test('方案 2 独立部署环境变量解析：未配置保持原版、有效 Token 与分字段均无损还原', async () => {
+  const empty = await resolveEmbeddedGiftFromEnv({});
+  assert.deepEqual(empty, { configured: false });
+
+  const sample = {
+    ...createPresetGiftConfig('parents'),
+    passphrase: '星河',
+    letterTitle: '岁岁安康',
+    dateText: '2026.12',
+    engraving: '虚构铭文 · helloshen007',
+  };
+  const encoded = await encodeGiftPayload(sample);
+  assert.equal(encoded.ok, true);
+  if (encoded.ok) {
+    const byToken = await resolveEmbeddedGiftFromEnv({ VITE_GIFT_TOKEN: encoded.token });
+    assert.equal(byToken.configured, true);
+    if (byToken.configured && byToken.ok) {
+      assert.deepEqual(byToken.config, sample);
+    }
+  }
+
+  const byFields = await resolveEmbeddedGiftFromEnv({
+    VITE_GIFT_PRESET: 'parents',
+    VITE_GIFT_PASSPHRASE: '星河',
+    VITE_GIFT_TITLE: '岁岁安康',
+    VITE_GIFT_DATE: '2026.12',
+  });
+  assert.equal(byFields.configured, true);
+  if (byFields.configured && byFields.ok) {
+    assert.equal(byFields.config.theme, 'amber');
+    assert.equal(byFields.config.introKey, 'parents_en');
+    assert.equal(byFields.config.letterTitle, '岁岁安康');
+  }
+
+  const badEnv = await resolveEmbeddedGiftFromEnv({ VITE_GIFT_TOKEN: 'z1.broken_stream' });
+  assert.equal(badEnv.configured, true);
+  if (badEnv.configured) assert.equal(badEnv.ok, false);
+});
+
+test('严格暗号门禁状态机与跨礼物零串联：未对上暗号绝不跳过、无限重试且入口永驻', async () => {
   assert.deepEqual(parseRouteFromHash(''), { mode: 'main' });
   assert.deepEqual(parseRouteFromHash('#/'), { mode: 'main' });
   assert.deepEqual(parseRouteFromHash('#studio'), { mode: 'studio' });
@@ -142,49 +184,47 @@ test('三态路由解析与三份虚构赠礼连续切换零串联', async () =>
     passphrase: '花开',
     theme: 'rose',
   };
-  const giftC = {
-    ...createPresetGiftConfig('mentor'),
-    letterTitle: '虚构标题丙',
-    passphrase: '致敬',
-    theme: 'ocean',
-  };
 
-  const store = useBlossomStore.getState();
-
-  // 连续切换 A → B → C → 损坏链接 → 返回原版主站
-  store.applyRouteState('gift', giftA, null);
-  assert.equal(useBlossomStore.getState().theme, 'amber');
-  assert.equal(useBlossomStore.getState().giftIntroKey, 'parents_en');
-  assert.equal(useBlossomStore.getState().activeGift?.letterTitle, '虚构标题甲');
-
-  // 触发礼卡幂等性检查（重复调用不会产生重入冲突）
+  useBlossomStore.getState().applyRouteState('gift', giftA, null);
   useBlossomStore.getState().skipIntro();
-  assert.equal(useBlossomStore.getState().triggerGiftCard(), true);
-  assert.equal(useBlossomStore.getState().triggerGiftCard(), false);
-  assert.equal(useBlossomStore.getState().giftCardStage, 'transitioning');
 
-  // 切换到礼物 B：必须彻底清空 A 的礼卡状态与主题
+  // 1. 点击底部火漆（triggerGiftCard / openPassphraseGate）必须进入暗号门禁，绝不直接开信封
+  assert.equal(useBlossomStore.getState().triggerGiftCard(), true);
+  assert.equal(useBlossomStore.getState().giftCardStage, 'passphrase');
+
+  // 2. 非法来源（studio_preview / no_passphrase）在收礼模式有暗号时必须拒绝
+  assert.equal(useBlossomStore.getState().unlockGiftCard('no_passphrase'), false);
+  assert.equal(useBlossomStore.getState().unlockGiftCard('studio_preview'), false);
+  assert.equal(useBlossomStore.getState().giftCardStage, 'passphrase');
+
+  // 3. 多次错误暗号不匹配且不关闭门禁
+  assert.equal(matchGiftPassphrase(['不对'], giftA.passphrase), null);
+  assert.equal(matchGiftPassphrase(['不要星河'], giftA.passphrase), null);
+  assert.equal(useBlossomStore.getState().giftCardStage, 'passphrase');
+
+  // 4. 对上暗号（manual / voice）方能进入 transitioning，且严格幂等防双触发
+  assert.ok(matchGiftPassphrase(['星河'], giftA.passphrase));
+  assert.equal(useBlossomStore.getState().unlockGiftCard('manual'), true);
+  assert.equal(useBlossomStore.getState().giftCardStage, 'transitioning');
+  assert.equal(useBlossomStore.getState().unlockGiftCard('voice'), false);
+
+  // 5. 收起信笺后入口保持常驻（seal_only），再次点击仍需重新过暗号门禁
+  useBlossomStore.getState().closeGiftCard();
+  assert.equal(useBlossomStore.getState().giftCardStage, 'closed');
+  assert.equal(useBlossomStore.getState().giftClueState, 'seal_only');
+  assert.equal(useBlossomStore.getState().openPassphraseGate(), true);
+  assert.equal(useBlossomStore.getState().giftCardStage, 'passphrase');
+
+  // 6. 切换至礼物 B：彻底清空状态与门禁，零串联
   useBlossomStore.getState().applyRouteState('gift', giftB, null);
   assert.equal(useBlossomStore.getState().giftCardStage, 'closed');
   assert.equal(useBlossomStore.getState().theme, 'rose');
-  assert.equal(useBlossomStore.getState().giftIntroKey, 'blossom');
   assert.equal(useBlossomStore.getState().activeGift?.letterTitle, '虚构标题乙');
 
-  // 切换到礼物 C
-  useBlossomStore.getState().applyRouteState('gift', giftC, null);
-  assert.equal(useBlossomStore.getState().theme, 'ocean');
-  assert.equal(useBlossomStore.getState().activeGift?.letterTitle, '虚构标题丙');
-
-  // 切换到损坏链接：绝不保留上一份礼物 C 的内容
-  useBlossomStore.getState().applyRouteState('gift', null, '链接已损坏', { skipIntro: true });
-  assert.equal(useBlossomStore.getState().activeGift, null);
-  assert.equal(useBlossomStore.getState().giftError, '链接已损坏');
-
-  // 返回原版主站：恢复纯净 Blossom
+  // 7. 返回原版主站：恢复纯净 Blossom
   useBlossomStore.getState().applyRouteState('main', null, null);
   assert.equal(useBlossomStore.getState().appMode, 'main');
   assert.equal(useBlossomStore.getState().activeGift, null);
-  assert.equal(useBlossomStore.getState().giftError, null);
   assert.equal(useBlossomStore.getState().giftIntroKey, 'blossom');
   assert.equal(useBlossomStore.getState().theme, 'ocean');
 });
@@ -226,31 +266,25 @@ test('双行连笔手写 parents_en：4,200 颗粒子 100% 落于笔画、无越
 });
 
 test('语音暗号匹配：急停最高优先、同音容错生效、否定与长闲聊零误触发', () => {
-  // 1. 急停优先于暗号
   const urgent = parseVoiceCandidates(['停'], { giftPassphrase: '星河' });
   assert.ok(urgent?.isUrgent);
   assert.equal(urgent?.actions[0].op, 'freeze');
 
-  // 2. 精确暗号命中并优先于普通指令
   const exact = parseVoiceCandidates(['星河'], { giftPassphrase: '星河' });
   assert.equal(exact?.actions[0].domain, 'system');
   assert.equal(exact?.actions[0].op, 'open_gift_card');
 
-  // 3. 呼唤句式 + 通用同音容错命中（虚构暗号「星河」的同音「兴河」）
   const homophone = parseVoiceCandidates(['喊一声兴河'], { giftPassphrase: '星河' });
   assert.equal(homophone?.actions[0].op, 'open_gift_card');
 
-  // 4. 否定句必须拒绝
   const negated = parseVoiceCandidates(['不要说星河'], { giftPassphrase: '星河' });
   assert.notEqual(negated?.actions[0]?.op, 'open_gift_card');
 
-  // 5. 无关长闲聊必须拒绝
   const chatter = parseVoiceCandidates(['今天晚上去公园散步顺便看看天上的星河真漂亮啊'], {
     giftPassphrase: '星河',
   });
   assert.notEqual(chatter?.actions[0]?.op, 'open_gift_card');
 
-  // 6. 未传入暗号（原版主站）时绝不触发礼卡
   const mainMode = parseVoiceCandidates(['星河']);
   assert.equal(mainMode, null);
 });

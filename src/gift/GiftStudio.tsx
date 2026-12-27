@@ -48,6 +48,7 @@ export function GiftStudio() {
   const [collapsed, setCollapsed] = useState(false);
   const [shareInfo, setShareInfo] = useState<{
     url: string;
+    token: string;
     length: number;
     withinLimit: boolean;
     compressed: boolean;
@@ -70,6 +71,7 @@ export function GiftStudio() {
     if (!validation.valid) {
       setShareInfo({
         url: '',
+        token: '',
         length: 0,
         withinLimit: false,
         compressed: false,
@@ -81,13 +83,14 @@ export function GiftStudio() {
     void encodeGiftPayload(config).then((res) => {
       if (cancelled) return;
       if (!res.ok) {
-        setShareInfo({ url: '', length: 0, withinLimit: false, compressed: false, error: res.message });
+        setShareInfo({ url: '', token: '', length: 0, withinLimit: false, compressed: false, error: res.message });
         return;
       }
       const base = `${window.location.origin}${window.location.pathname}`;
       const built = buildGiftShareUrl(base, res.token);
       setShareInfo({
         url: built.url,
+        token: res.token,
         length: built.length,
         withinLimit: built.withinLimit,
         compressed: res.compressed,
@@ -146,6 +149,19 @@ export function GiftStudio() {
       showNotice(`已复制专属赠礼链接（${shareInfo.length} 字符）`);
     } catch {
       showNotice('浏览器未授予剪贴板权限，请手动复制下方链接。');
+    }
+  }, [shareInfo, showNotice]);
+
+  const handleCopyDeployEnv = useCallback(async () => {
+    if (!shareInfo || !shareInfo.token) {
+      showNotice(shareInfo?.error ?? '请先修正配置错误。');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(`VITE_GIFT_TOKEN=${shareInfo.token}`);
+      showNotice('已复制独立部署环境变量（可直接粘贴到 Cloudflare Pages / Vercel）');
+    } catch {
+      showNotice('浏览器未授予剪贴板权限，请手动复制 Token。');
     }
   }, [shareInfo, showNotice]);
 
@@ -473,8 +489,17 @@ export function GiftStudio() {
               </button>
             </div>
 
+            <button
+              type="button"
+              className="studio-action-btn"
+              disabled={!canShare}
+              onClick={() => void handleCopyDeployEnv()}
+            >
+              复制独立部署变量（VITE_GIFT_TOKEN）
+            </button>
+
             <p className="studio-privacy-note">
-              说明：配置仅经 URL Hash 本地压缩编码，不上传服务器、不写入代码仓库；但任何拿到该链接的人均可查看内容，请仅私发给收礼人。
+              说明：当前为非敏感祝福的「仪式暗号」模式，URL Hash 与短暗号不构成真正加密访问控制；如需干净独立网址，可复制上方部署变量至 Cloudflare Pages / Vercel，公开仓库 0 私密入库。
             </p>
           </section>
 

@@ -21,7 +21,16 @@ import { soundEngine } from '../utils/soundEngine';
 const introWriteDurationFor = (key: GiftIntroKey): number => (key === 'parents_en' ? 2.9 : 2.25);
 import type { AtomicAction } from '../voice/voiceCommands';
 
-export type GiftCardStage = 'closed' | 'transitioning' | 'envelope' | 'opening' | 'letter';
+export type GiftCardStage =
+  | 'closed'
+  | 'passphrase'
+  | 'transitioning'
+  | 'envelope'
+  | 'unsealing'
+  | 'flapping'
+  | 'extracting'
+  | 'letter';
+export type GiftUnlockSource = 'voice' | 'manual' | 'studio_preview' | 'no_passphrase';
 export type GiftClueState = 'hidden' | 'full' | 'seal_only';
 
 export const PETAL_SAFE_BOUNDS = Object.freeze({
@@ -384,6 +393,8 @@ export interface BlossomStoreState {
     opts?: { skipIntro?: boolean },
   ) => void;
   syncStudioGift: (gift: GiftConfigV1) => void;
+  openPassphraseGate: () => boolean;
+  unlockGiftCard: (source: GiftUnlockSource) => boolean;
   triggerGiftCard: () => boolean;
   setGiftCardStage: (stage: GiftCardStage) => void;
   closeGiftCard: () => void;
@@ -1273,7 +1284,7 @@ export const useBlossomStore = create<BlossomStoreState>((set, get) => ({
             break;
           }
           if (act.op === 'open_gift_card') {
-            get().triggerGiftCard();
+            get().unlockGiftCard('voice');
             break;
           }
           break;
@@ -1476,9 +1487,28 @@ export const useBlossomStore = create<BlossomStoreState>((set, get) => ({
     }));
   },
 
-  triggerGiftCard: () => {
+  openPassphraseGate: () => {
     const st = get();
     if (!st.activeGift || st.giftCardStage !== 'closed') return false;
+    if (!st.activeGift.passphrase.trim()) {
+      return get().unlockGiftCard('no_passphrase');
+    }
+    set({
+      giftCardStage: 'passphrase',
+      commandDrawerOpen: false,
+      pureView: false,
+    });
+    return true;
+  },
+
+  unlockGiftCard: (source) => {
+    const st = get();
+    if (!st.activeGift) return false;
+    if (st.giftCardStage !== 'closed' && st.giftCardStage !== 'passphrase') return false;
+    const requiresPassphrase = st.activeGift.passphrase.trim().length > 0;
+    if (requiresPassphrase && st.appMode !== 'studio' && source !== 'voice' && source !== 'manual') {
+      return false;
+    }
     // 机械花先泛起一圈温暖黄金叶脉谐振微光再柔焦退景
     liveTelemetry.resonanceWave = Math.max(liveTelemetry.resonanceWave, 1.0);
     liveTelemetry.resonanceProgress = 0;
@@ -1489,6 +1519,18 @@ export const useBlossomStore = create<BlossomStoreState>((set, get) => ({
       pureView: false,
     });
     return true;
+  },
+
+  triggerGiftCard: () => {
+    const st = get();
+    if (!st.activeGift) return false;
+    if (st.appMode === 'studio') {
+      return get().unlockGiftCard('studio_preview');
+    }
+    if (!st.activeGift.passphrase.trim()) {
+      return get().unlockGiftCard('no_passphrase');
+    }
+    return get().openPassphraseGate();
   },
 
   setGiftCardStage: (giftCardStage) => {

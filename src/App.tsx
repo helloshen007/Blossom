@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useRef } from 'react';
 import { useHandControl } from './gesture/useHandControl';
 import type { Point3D } from './gesture/gestureMath';
-import { decodeGiftPayload, parseRouteFromHash } from './gift/giftConfig';
+import { decodeGiftPayload, parseRouteFromHash, resolveEmbeddedGiftFromEnv } from './gift/giftConfig';
 import { BlossomCanvas } from './scene/BlossomCanvas';
 import { liveTelemetry, useBlossomStore } from './store/useBlossomStore';
 import type {
@@ -104,6 +104,16 @@ export function App() {
 
       const parsed = parseRouteFromHash(window.location.hash);
       if (parsed.mode === 'main') {
+        const embedded = await resolveEmbeddedGiftFromEnv();
+        if (seq !== routeSeqRef.current) return;
+        if (embedded.configured) {
+          if (embedded.ok) {
+            useBlossomStore.getState().applyRouteState('gift', embedded.config, null);
+          } else {
+            useBlossomStore.getState().applyRouteState('gift', null, embedded.message, { skipIntro: true });
+          }
+          return;
+        }
         useBlossomStore.getState().applyRouteState('main', null, null);
         return;
       }
@@ -272,7 +282,7 @@ export function App() {
       <BlossomHud handControl={handControl} voiceControl={voiceControl} />
       {(appMode !== 'main' || giftError) && (
         <Suspense fallback={null}>
-          <GiftExperienceOverlay />
+          <GiftExperienceOverlay voiceControl={voiceControl} />
         </Suspense>
       )}
       {appMode === 'studio' && (

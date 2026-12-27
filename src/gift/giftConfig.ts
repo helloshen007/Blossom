@@ -1,6 +1,7 @@
 import type { MineralThemeId } from '../types/blossom';
 
 export const GIFT_SCHEMA_VERSION = 1 as const;
+export const GIFT_PRESET_WIRE_VERSION = 1 as const;
 export const GIFT_LINK_MAX_CHARS = 1200;
 export const GIFT_MAX_COMPRESSED_BYTES = 1400;
 export const GIFT_MAX_DECOMPRESSED_BYTES = 4096;
@@ -144,6 +145,65 @@ export const GIFT_PRESETS: Record<GiftPresetId, GiftPresetMeta> = {
   },
 };
 
+/**
+ * 冻结的预设差分基线表（pv: 1）：
+ * - 仅保存公开的通用视觉与默认字段，严禁包含任何私密文案或暗号
+ * - 一旦发布不可修改已有版本号的条目，确保历史链接永久无损还原
+ */
+interface PresetPublicBaseline {
+  introKey: GiftIntroKey;
+  theme: MineralThemeId;
+  autoDance: boolean;
+  clueText: string;
+  signature: string;
+}
+
+const PRESET_PUBLIC_BASELINE_V1: Readonly<Record<GiftPresetId, Readonly<PresetPublicBaseline>>> = Object.freeze({
+  parents: Object.freeze({
+    introKey: 'parents_en',
+    theme: 'amber',
+    autoDance: true,
+    clueText: '对着屏幕说暗号即可解锁彩蛋',
+    signature: 'helloshen007',
+  }),
+  friend: Object.freeze({
+    introKey: 'blossom',
+    theme: 'rose',
+    autoDance: true,
+    clueText: '对着屏幕说暗号即可解锁彩蛋',
+    signature: 'helloshen007',
+  }),
+  mentor: Object.freeze({
+    introKey: 'blossom',
+    theme: 'ocean',
+    autoDance: false,
+    clueText: '对着屏幕说暗号即可解锁彩蛋',
+    signature: 'helloshen007',
+  }),
+  executive: Object.freeze({
+    introKey: 'blossom',
+    theme: 'ocean',
+    autoDance: false,
+    clueText: '轻触此处或说出暗号查看致意',
+    signature: 'helloshen007',
+  }),
+  custom: Object.freeze({
+    introKey: 'blossom',
+    theme: 'ocean',
+    autoDance: false,
+    clueText: '对着屏幕说暗号即可解锁彩蛋',
+    signature: 'helloshen007',
+  }),
+});
+
+const LEGACY_BASELINE: Readonly<PresetPublicBaseline> = Object.freeze({
+  introKey: 'blossom',
+  theme: 'ocean',
+  autoDance: false,
+  clueText: '对着屏幕说暗号即可解锁彩蛋',
+  signature: 'helloshen007',
+});
+
 export const GIFT_PRESET_ORDER: readonly GiftPresetId[] = ['parents', 'friend', 'mentor', 'executive', 'custom'];
 
 const VALID_PRESETS = new Set<string>(GIFT_PRESET_ORDER);
@@ -221,9 +281,10 @@ export function createPresetGiftConfig(preset: GiftPresetId): GiftConfigV1 {
   return { ...meta.defaults };
 }
 
-/** 紧凑传输结构（单/双字母键名，最小化 URL 长度） */
+/** 紧凑传输结构（单/双字母键名 + 版本化预设差分编码 pv，最小化 URL 长度） */
 interface GiftWireV1 {
   v: 1;
+  pv?: 1;
   p?: GiftPresetId;
   i?: GiftIntroKey;
   t?: MineralThemeId;
@@ -237,25 +298,30 @@ interface GiftWireV1 {
   e?: string;
 }
 
-const ALLOWED_WIRE_KEYS = new Set(['v', 'p', 'i', 't', 'd', 'c', 'w', 'l', 'b', 's', 'dt', 'e']);
+const ALLOWED_WIRE_KEYS = new Set(['v', 'pv', 'p', 'i', 't', 'd', 'c', 'w', 'l', 'b', 's', 'dt', 'e']);
 
 function toWire(cfg: GiftConfigV1): GiftWireV1 {
+  const baseline = PRESET_PUBLIC_BASELINE_V1[cfg.preset] ?? LEGACY_BASELINE;
   const wire: GiftWireV1 = {
     v: 1,
     l: cleanTextField(cfg.letterTitle),
   };
-  if (cfg.preset !== 'custom') wire.p = cfg.preset;
-  if (cfg.introKey !== 'blossom') wire.i = cfg.introKey;
-  if (cfg.theme !== 'ocean') wire.t = cfg.theme;
-  if (cfg.autoDance) wire.d = 1;
+  if (cfg.preset !== 'custom') {
+    wire.p = cfg.preset;
+    wire.pv = GIFT_PRESET_WIRE_VERSION;
+  }
+  if (cfg.introKey !== baseline.introKey) wire.i = cfg.introKey;
+  if (cfg.theme !== baseline.theme) wire.t = cfg.theme;
+  if (cfg.autoDance !== baseline.autoDance) wire.d = cfg.autoDance ? 1 : 0;
+
   const clue = cleanTextField(cfg.clueText);
-  if (clue && clue !== '对着屏幕说暗号即可解锁彩蛋') wire.c = clue;
+  if (clue && clue !== baseline.clueText) wire.c = clue;
   const pass = cleanTextField(cfg.passphrase);
   if (pass) wire.w = pass;
   const body = cleanTextField(cfg.letterBody, true);
   if (body) wire.b = body;
   const sig = cleanTextField(cfg.signature);
-  if (sig && sig !== 'helloshen007') wire.s = sig;
+  if (sig && sig !== baseline.signature) wire.s = sig;
   const dt = cleanTextField(cfg.dateText);
   if (dt) wire.dt = dt;
   const eng = cleanTextField(cfg.engraving);
@@ -281,19 +347,30 @@ function fromWire(raw: unknown): { ok: true; config: GiftConfigV1 } | { ok: fals
     };
   }
 
+  if (obj.pv !== undefined && obj.pv !== GIFT_PRESET_WIRE_VERSION) {
+    return {
+      ok: false,
+      errorCode: 'UNSUPPORTED_PRESET_VERSION',
+      message: '该赠礼链接的预设版本不受当前页面支持。',
+    };
+  }
+
   const presetRaw = obj.p ?? 'custom';
   if (typeof presetRaw !== 'string' || !VALID_PRESETS.has(presetRaw)) {
     return { ok: false, errorCode: 'INVALID_PRESET', message: '赠礼链接中的对象预设无效。' };
   }
   const preset = presetRaw as GiftPresetId;
 
-  const introRaw = obj.i ?? 'blossom';
+  // 带 pv=1 的新版链接按对应冻结预设基线还原；未带 pv 的历史链接按旧版基线还原，100% 兼容旧链接
+  const baseline = obj.pv === GIFT_PRESET_WIRE_VERSION ? PRESET_PUBLIC_BASELINE_V1[preset] : LEGACY_BASELINE;
+
+  const introRaw = obj.i ?? baseline.introKey;
   if (typeof introRaw !== 'string' || !VALID_INTROS.has(introRaw)) {
     return { ok: false, errorCode: 'INVALID_INTRO', message: '赠礼链接中的开场字形不受支持。' };
   }
   const introKey = introRaw as GiftIntroKey;
 
-  const themeRaw = obj.t ?? 'ocean';
+  const themeRaw = obj.t ?? baseline.theme;
   if (typeof themeRaw !== 'string' || !VALID_THEMES.has(themeRaw)) {
     return { ok: false, errorCode: 'INVALID_THEME', message: '赠礼链接中的光学主题无效。' };
   }
@@ -302,7 +379,7 @@ function fromWire(raw: unknown): { ok: true; config: GiftConfigV1 } | { ok: fals
   if (obj.d !== undefined && obj.d !== 0 && obj.d !== 1 && typeof obj.d !== 'boolean') {
     return { ok: false, errorCode: 'INVALID_FLAG', message: '赠礼链接参数格式错误。' };
   }
-  const autoDance = obj.d === 1 || obj.d === true;
+  const autoDance = obj.d === undefined ? baseline.autoDance : obj.d === 1 || obj.d === true;
 
   const config: GiftConfigV1 = {
     v: 1,
@@ -310,11 +387,11 @@ function fromWire(raw: unknown): { ok: true; config: GiftConfigV1 } | { ok: fals
     introKey,
     theme,
     autoDance,
-    clueText: obj.c !== undefined ? cleanTextField(obj.c) : '对着屏幕说暗号即可解锁彩蛋',
+    clueText: obj.c !== undefined ? cleanTextField(obj.c) : baseline.clueText,
     passphrase: obj.w !== undefined ? cleanTextField(obj.w) : '',
     letterTitle: cleanTextField(obj.l),
     letterBody: obj.b !== undefined ? cleanTextField(obj.b, true) : '',
-    signature: obj.s !== undefined ? cleanTextField(obj.s) : 'helloshen007',
+    signature: obj.s !== undefined ? cleanTextField(obj.s) : baseline.signature,
     dateText: obj.dt !== undefined ? cleanTextField(obj.dt) : '',
     engraving: obj.e !== undefined ? cleanTextField(obj.e) : '',
   };
@@ -394,22 +471,16 @@ async function inflateRawBytes(input: Uint8Array): Promise<Uint8Array> {
   }
   const ds = new DecompressionStream('deflate-raw');
   const writer = ds.writable.getWriter();
-  // Fire-and-forget write while concurrently draining readable to avoid backpressure deadlock
   const writePromise = writer.write(input as unknown as BufferSource).then(() => writer.close());
   const readPromise = readStreamWithLimit(ds.readable, GIFT_MAX_DECOMPRESSED_BYTES);
   const [, output] = await Promise.all([writePromise, readPromise]);
   return output;
 }
 
-export async function encodeGiftPayload(config: GiftConfigV1): Promise<{
-  ok: true;
-  token: string;
-  compressed: boolean;
-} | {
-  ok: false;
-  errorCode: string;
-  message: string;
-}> {
+export async function encodeGiftPayload(config: GiftConfigV1): Promise<
+  | { ok: true; token: string; compressed: boolean }
+  | { ok: false; errorCode: string; message: string }
+> {
   const check = validateGiftConfig(config);
   if (!check.valid) {
     return {
@@ -526,6 +597,102 @@ export function parseRouteFromHash(hashRaw: string): {
     return { mode: 'gift', rawToken: normalized.slice(5) };
   }
   return { mode: 'main' };
+}
+
+/* ============================================================================
+ * 方案 2：独立部署环境变量解析（Cloudflare Pages / Vercel 零私密入库、干净根路径网址）
+ * - GitHub Pages 未设置 VITE_GIFT_* 时自动返回 null，原版主站 100% 不受影响
+ * - 在独立部署平台后台设置 VITE_GIFT_TOKEN（或分字段 VITE_GIFT_*）后，根路径即直接进入专属礼物
+ * ============================================================================ */
+export interface EmbeddedGiftEnvSource {
+  VITE_GIFT_TOKEN?: string;
+  VITE_GIFT_PRESET?: string;
+  VITE_GIFT_INTRO?: string;
+  VITE_GIFT_THEME?: string;
+  VITE_GIFT_AUTO_DANCE?: string;
+  VITE_GIFT_CLUE?: string;
+  VITE_GIFT_PASSPHRASE?: string;
+  VITE_GIFT_TITLE?: string;
+  VITE_GIFT_BODY?: string;
+  VITE_GIFT_SIGNATURE?: string;
+  VITE_GIFT_DATE?: string;
+  VITE_GIFT_ENGRAVING?: string;
+}
+
+export async function resolveEmbeddedGiftFromEnv(
+  envOverride?: EmbeddedGiftEnvSource,
+): Promise<
+  | { configured: false }
+  | { configured: true; ok: true; config: GiftConfigV1 }
+  | { configured: true; ok: false; message: string }
+> {
+  const metaEnv =
+    envOverride ??
+    ((typeof import.meta !== 'undefined' && (import.meta as { env?: EmbeddedGiftEnvSource }).env) || {});
+
+  const rawToken = typeof metaEnv.VITE_GIFT_TOKEN === 'string' ? metaEnv.VITE_GIFT_TOKEN.trim() : '';
+  if (rawToken) {
+    const cleanToken = rawToken.startsWith('#gift=')
+      ? rawToken.slice(6)
+      : rawToken.includes('#gift=')
+        ? rawToken.split('#gift=')[1]
+        : rawToken;
+    const decoded = await decodeGiftPayload(cleanToken);
+    if (!decoded.ok) {
+      return { configured: true, ok: false, message: `部署环境变量 VITE_GIFT_TOKEN 无效：${decoded.message}` };
+    }
+    return { configured: true, ok: true, config: decoded.config };
+  }
+
+  const rawTitle = typeof metaEnv.VITE_GIFT_TITLE === 'string' ? metaEnv.VITE_GIFT_TITLE.trim() : '';
+  if (!rawTitle) {
+    return { configured: false };
+  }
+
+  const presetRaw = typeof metaEnv.VITE_GIFT_PRESET === 'string' ? metaEnv.VITE_GIFT_PRESET.trim() : 'parents';
+  const preset: GiftPresetId = VALID_PRESETS.has(presetRaw) ? (presetRaw as GiftPresetId) : 'custom';
+  const base = createPresetGiftConfig(preset);
+
+  const introRaw = typeof metaEnv.VITE_GIFT_INTRO === 'string' ? metaEnv.VITE_GIFT_INTRO.trim() : '';
+  const themeRaw = typeof metaEnv.VITE_GIFT_THEME === 'string' ? metaEnv.VITE_GIFT_THEME.trim() : '';
+  const danceRaw = typeof metaEnv.VITE_GIFT_AUTO_DANCE === 'string' ? metaEnv.VITE_GIFT_AUTO_DANCE.trim().toLowerCase() : '';
+
+  const candidate: GiftConfigV1 = {
+    v: 1,
+    preset,
+    introKey: introRaw && VALID_INTROS.has(introRaw) ? (introRaw as GiftIntroKey) : base.introKey,
+    theme: themeRaw && VALID_THEMES.has(themeRaw) ? (themeRaw as MineralThemeId) : base.theme,
+    autoDance: danceRaw ? danceRaw === '1' || danceRaw === 'true' : base.autoDance,
+    clueText:
+      typeof metaEnv.VITE_GIFT_CLUE === 'string' && metaEnv.VITE_GIFT_CLUE.trim()
+        ? cleanTextField(metaEnv.VITE_GIFT_CLUE)
+        : base.clueText,
+    passphrase:
+      typeof metaEnv.VITE_GIFT_PASSPHRASE === 'string'
+        ? cleanTextField(metaEnv.VITE_GIFT_PASSPHRASE)
+        : base.passphrase,
+    letterTitle: cleanTextField(rawTitle),
+    letterBody:
+      typeof metaEnv.VITE_GIFT_BODY === 'string' ? cleanTextField(metaEnv.VITE_GIFT_BODY, true) : '',
+    signature:
+      typeof metaEnv.VITE_GIFT_SIGNATURE === 'string' && metaEnv.VITE_GIFT_SIGNATURE.trim()
+        ? cleanTextField(metaEnv.VITE_GIFT_SIGNATURE)
+        : base.signature,
+    dateText:
+      typeof metaEnv.VITE_GIFT_DATE === 'string' ? cleanTextField(metaEnv.VITE_GIFT_DATE) : '',
+    engraving:
+      typeof metaEnv.VITE_GIFT_ENGRAVING === 'string' ? cleanTextField(metaEnv.VITE_GIFT_ENGRAVING) : '',
+  };
+
+  const check = validateGiftConfig(candidate);
+  if (!check.valid) {
+    return {
+      configured: true,
+      ok: false,
+      message: Object.values(check.errors)[0] ?? '环境变量赠礼配置校验失败。',
+    };
+  }
+  return { configured: true, ok: true, config: candidate };
 }
 
 /* ============================================================================
