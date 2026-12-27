@@ -1048,400 +1048,119 @@ body,
   color: #fff4dd;
 }
 
-/* 阶段 1–4：古朴高定信封真实物理拆封舞台 */
-.gift-couture-stage {
-  position: relative;
+/* 阶段 1–4：实时 3D PBR 博物馆级高定信封拆封舞台 */
+.gift-3d-stage-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
-  perspective: 1650px;
-  animation: giftEnvelopeFloatIn 0.68s cubic-bezier(0.22, 1, 0.36, 1) both;
+  justify-content: flex-end;
+  pointer-events: auto;
 }
 
-.gift-couture-aura {
-  position: absolute;
-  inset: -64px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(214, 174, 108, 0.16), transparent 64%);
-  pointer-events: none;
-  transition: opacity 0.7s ease, transform 0.9s ease;
-}
-
-.gift-couture-stage.phase-flapping .gift-couture-aura,
-.gift-couture-stage.phase-extracting .gift-couture-aura {
-  transform: scale(1.16);
-  opacity: 0.85;
-}
-
-.gift-couture-envelope {
-  position: relative;
-  width: min(420px, calc(100vw - 36px));
-  aspect-ratio: 420 / 270;
-  transform-style: preserve-3d;
-}
-
-/* 1. 信封后壁与暗金丝绸内衬 */
-.env-back-wall {
-  position: absolute;
-  inset: 0;
-  border-radius: 6px;
-  background: linear-gradient(155deg, #211a14 0%, #14100d 55%, #1c1510 100%);
-  box-shadow:
-    0 34px 76px rgba(0, 0, 0, 0.74),
-    0 12px 24px rgba(0, 0, 0, 0.48),
-    0 0 0 1px rgba(216, 180, 122, 0.28);
-  overflow: hidden;
-  z-index: 1;
-  transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.52s, opacity 0.56s ease 0.54s;
-}
-
-.env-silk-lining {
-  position: absolute;
-  inset: 5px;
-  border-radius: 4px;
-  background:
-    repeating-linear-gradient(
-      135deg,
-      rgba(232, 198, 138, 0.06) 0px,
-      rgba(232, 198, 138, 0.06) 2px,
-      transparent 2px,
-      transparent 6px
-    ),
-    radial-gradient(circle at 50% 24%, rgba(196, 158, 98, 0.34), rgba(48, 36, 23, 0.92) 76%);
-}
-
-.env-cavity-depth {
-  position: absolute;
-  inset: 0;
-  box-shadow: inset 0 18px 28px rgba(0, 0, 0, 0.56);
-}
-
-/* 2. 内袋信笺槽：严格位于前袋壁（z=4）之后、后壁（z=1）与落定翻盖（z=1）之前 */
-.env-letter-slot {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-}
-
-.env-letter-card {
-  position: absolute;
-  left: 6.5%;
-  right: 6.5%;
-  top: 10%;
-  height: 82%;
-  border-radius: 5px;
-  background:
-    radial-gradient(circle at 22% 18%, rgba(255, 252, 245, 0.95), transparent 58%),
-    linear-gradient(170deg, #faf4e7 0%, #efe4ce 100%);
-  border: 1px solid rgba(192, 158, 102, 0.54);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34), inset 0 0 24px rgba(182, 146, 92, 0.14);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  overflow: hidden;
-  transform: translateY(10%) scale(0.97);
-  transition: transform 1.08s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.8s ease;
-}
-
-.env-letter-card-grain {
-  position: absolute;
-  inset: 0;
-  filter: url(#blossom-xuan-grain);
-  opacity: 0.7;
-  pointer-events: none;
-}
-
-.env-letter-card-frame {
-  position: absolute;
-  inset: 9px;
-  border: 1px solid rgba(178, 142, 88, 0.34);
-  border-radius: 3px;
-  pointer-events: none;
-}
-
-.env-letter-card-title {
-  position: relative;
-  font-family: 'BlossomXingkai', 'STKaiti', 'KaiTi', 'Kaiti SC', 'FangSong', serif;
-  font-size: clamp(28px, 6.4vw, 38px);
-  color: #2c2116;
-  letter-spacing: 0.14em;
-  opacity: 0.9;
-}
-
-.env-letter-card-sig {
-  position: relative;
-  font-family: Georgia, 'Songti SC', serif;
-  font-size: 11px;
-  letter-spacing: 0.18em;
-  color: rgba(88, 68, 46, 0.7);
-}
-
-/* 抽笺阶段：信笺真实从前袋遮挡内向上抽出并平滑推至阅读焦平面 */
-.gift-couture-stage.phase-extracting .env-letter-card {
-  transform: translateY(-96%) scale(1.06);
-  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.56), inset 0 0 28px rgba(182, 146, 92, 0.16);
-}
-
-/* 3. 前袋物理叠层（左右折耳 + 底兜 + 压凹金线 + 暗曜青铜手工棉纸肌理） */
-.env-front-pocket {
-  position: absolute;
-  inset: 0;
-  border-radius: 6px;
-  overflow: hidden;
-  z-index: 4;
-  pointer-events: none;
-  transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.52s, opacity 0.56s ease 0.54s;
-}
-
-.env-paper-grain {
-  position: absolute;
-  inset: 0;
-  filter: url(#blossom-cotton-grain);
-  opacity: 0.85;
-  z-index: 4;
-}
-
-.env-wing-left {
-  position: absolute;
-  inset: 0;
-  clip-path: polygon(0 0, 49% 52%, 0 100%);
-  background: linear-gradient(108deg, #271f17 0%, #1b1510 56%, #14100d 100%);
-  z-index: 1;
-}
-
-.env-wing-right {
-  position: absolute;
-  inset: 0;
-  clip-path: polygon(100% 0, 51% 52%, 100% 100%);
-  background: linear-gradient(252deg, #241c15 0%, #19130f 56%, #120e0b 100%);
-  z-index: 1;
-}
-
-.env-bottom-gusset {
-  position: absolute;
-  inset: 0;
-  clip-path: polygon(0 100%, 45.5% 47%, 54.5% 47%, 100% 100%);
-  background:
-    radial-gradient(circle at 50% 48%, rgba(226, 188, 126, 0.1), transparent 56%),
-    linear-gradient(180deg, #251d16 0%, #191410 42%, #120e0b 100%);
-  filter: drop-shadow(0 -6px 10px rgba(0, 0, 0, 0.42));
-  z-index: 2;
-}
-
-.env-crease-lines {
+.gift-3d-canvas-wrap {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: 3;
 }
 
-.env-foil-border {
-  position: absolute;
-  inset: 9px;
-  border-radius: 3px;
-  border: 1px solid rgba(226, 190, 130, 0.24);
-  box-shadow: inset 0 0 0 3px rgba(18, 14, 11, 0.45), inset 0 0 0 4px rgba(226, 190, 130, 0.1);
-  z-index: 5;
-}
-
-.env-atelier-mark {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 18px;
-  text-align: center;
-  font-family: Georgia, 'Songti SC', serif;
-  font-size: 9.5px;
-  letter-spacing: 0.36em;
-  color: rgba(232, 198, 140, 0.48);
-  z-index: 5;
-}
-
-/* 4. 真实双面 3D V型尖角上盖（正面棉纸 / 背面丝绸内衬，过 90° 零闪烁） */
-.env-flap-hinge {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 61%;
-  transform-origin: top center;
-  transform-style: preserve-3d;
-  transform: rotateX(0deg);
+.gift-3d-hud-footer {
+  position: relative;
   z-index: 6;
-  pointer-events: none;
-  transition:
-    transform 0.84s cubic-bezier(0.28, 0.06, 0.22, 1),
-    opacity 0.56s ease 0.54s;
+  margin-bottom: max(36px, calc(env(safe-area-inset-bottom) + 28px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  pointer-events: auto;
 }
 
-.env-flap-shadow {
-  position: absolute;
-  inset: 0;
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
-  background: rgba(0, 0, 0, 0.52);
-  transform: translateY(7px) translateZ(-1px);
-  filter: blur(8px);
-  opacity: 0.72;
-  transition: opacity 0.42s ease;
-}
-
-.env-flap-front,
-.env-flap-back {
-  position: absolute;
-  inset: 0;
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  overflow: hidden;
-}
-
-.env-flap-front {
-  background:
-    radial-gradient(circle at 50% 18%, rgba(230, 192, 130, 0.12), transparent 58%),
-    linear-gradient(180deg, #2b221a 0%, #1d1712 58%, #15100c 100%);
-  border-top: 1px solid rgba(238, 204, 146, 0.36);
-}
-
-.env-flap-grain {
-  position: absolute;
-  inset: 0;
-  filter: url(#blossom-cotton-grain);
-  opacity: 0.9;
-}
-
-.env-flap-back {
-  transform: rotateX(180deg);
-  background:
-    radial-gradient(circle at 50% 72%, rgba(226, 192, 132, 0.34), rgba(62, 46, 28, 0.96) 76%);
-  border-top: 1px solid rgba(238, 204, 146, 0.38);
-}
-
-.env-flap-back-weave {
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    45deg,
-    rgba(245, 218, 168, 0.08) 0px,
-    rgba(245, 218, 168, 0.08) 2px,
-    transparent 2px,
-    transparent 6px
-  );
-}
-
-.env-flap-trim {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-/* 翻盖阶段：3D 平滑掀开至 -176°，过 90° 自然露出丝绸内衬 */
-.gift-couture-stage.phase-flapping .env-flap-hinge {
-  transform: rotateX(-176deg);
-}
-
-.gift-couture-stage.phase-flapping .env-flap-shadow,
-.gift-couture-stage.phase-extracting .env-flap-shadow {
-  opacity: 0;
-}
-
-/* 抽笺阶段：盖板已稳妥落于信封后方（z=1），空信封壳整体下沉退景，信笺独立保留升焦 */
-.gift-couture-stage.phase-extracting .env-flap-hinge {
-  transform: rotateX(-176deg) translateY(-96px) scale(0.9);
-  z-index: 1;
-  opacity: 0;
-}
-
-.gift-couture-stage.phase-extracting .env-back-wall,
-.gift-couture-stage.phase-extracting .env-front-pocket {
-  transform: translateY(96px) scale(0.9);
-  opacity: 0;
-}
-
-/* 5. 手工浇筑不规则朱红鎏金莲花火漆印 */
-.env-wax-seal {
-  position: absolute;
-  left: 50%;
-  top: 58.5%;
-  transform: translate(-50%, -50%);
-  width: 78px;
-  height: 78px;
-  padding: 0;
-  border: none;
-  background: transparent;
+.gift-unseal-pill-btn {
+  min-height: 44px;
+  padding: 10px 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(238, 202, 138, 0.48);
+  background: linear-gradient(145deg, rgba(36, 24, 18, 0.86), rgba(20, 14, 11, 0.92));
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 232, 188, 0.2);
+  color: #f8e8c8;
+  font-size: 13.5px;
+  letter-spacing: 0.18em;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   cursor: pointer;
-  z-index: 8;
-  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.62));
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), filter 0.28s ease;
+  transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
 }
 
-.env-wax-seal:hover,
-.env-wax-seal:focus-visible {
-  transform: translate(-50%, -50%) scale(1.05);
-  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.68)) drop-shadow(0 0 14px rgba(235, 190, 118, 0.36));
+.gift-unseal-pill-btn:hover,
+.gift-unseal-pill-btn:focus-visible {
+  transform: translateY(-1px);
+  border-color: rgba(246, 214, 154, 0.82);
+  box-shadow:
+    0 16px 38px rgba(0, 0, 0, 0.65),
+    0 0 18px rgba(232, 186, 112, 0.24);
   outline: none;
 }
 
-.env-wax-blob {
-  width: 100%;
-  height: 100%;
-  display: block;
+.gift-unseal-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #e25542, #8c1d15);
+  box-shadow: 0 0 10px rgba(226, 85, 66, 0.65);
 }
 
-.env-wax-crack {
-  opacity: 0;
-  stroke-dasharray: 160;
-  stroke-dashoffset: 160;
-}
-
-/* 解封拆蜡阶段：按压阻尼 → 边缘微裂与暖金光缝 → 轻盈剥离 */
-.gift-couture-stage.phase-unsealing .env-wax-seal {
-  animation: waxSealUnseal 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  pointer-events: none;
-}
-
-.gift-couture-stage.phase-unsealing .env-wax-crack {
-  animation: waxCrackGlow 0.42s ease-out forwards;
-}
-
-.gift-couture-stage.phase-flapping .env-wax-seal,
-.gift-couture-stage.phase-extracting .env-wax-seal {
-  opacity: 0;
-  pointer-events: none;
+.gift-reduced-envelope-card {
+  position: relative;
+  z-index: 7;
+  width: min(392px, calc(100vw - 32px));
+  padding: 32px 26px 26px;
+  border-radius: 18px;
+  border: 1px solid rgba(228, 192, 130, 0.34);
+  background: linear-gradient(164deg, rgba(21, 18, 15, 0.96) 0%, rgba(12, 11, 13, 0.98) 100%);
+  box-shadow: 0 32px 84px rgba(0, 0, 0, 0.72);
+  text-align: center;
+  color: #f4ead6;
 }
 
 .gift-envelope-caption {
-  margin: 4px 0 0;
+  margin: 0;
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: rgba(12, 11, 14, 0.56);
+  border: 1px solid rgba(236, 200, 136, 0.2);
+  backdrop-filter: blur(8px);
   font-size: 13px;
   letter-spacing: 0.24em;
-  color: rgba(244, 224, 186, 0.86);
+  color: rgba(244, 224, 186, 0.88);
 }
 
 .gift-ghost-close {
-  min-height: 36px;
-  padding: 6px 16px;
+  min-height: 38px;
+  padding: 7px 18px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(14, 14, 20, 0.52);
-  color: rgba(220, 226, 236, 0.74);
-  font-size: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(14, 14, 20, 0.58);
+  color: rgba(226, 232, 242, 0.78);
+  font-size: 12.5px;
   cursor: pointer;
   transition: color 0.2s ease, border-color 0.2s ease;
 }
 
 .gift-ghost-close:hover {
   color: #fff;
-  border-color: rgba(255, 255, 255, 0.34);
+  border-color: rgba(255, 255, 255, 0.36);
 }
 
-/* 阶段 5：温润宣纸高级行楷信笺 */
+/* 阶段 5：温润宣纸高级行楷信笺（与 3D 展平宣纸亚像素 1:1 零位移对齐交接） */
 .gift-letter-sheet {
   position: relative;
+  z-index: 8;
   width: min(464px, calc(100vw - 28px));
   max-height: calc(100vh - 44px);
   overflow-y: auto;
@@ -1456,7 +1175,12 @@ body,
     0 34px 88px rgba(0, 0, 0, 0.7),
     0 0 0 1px rgba(210, 176, 118, 0.56),
     inset 0 0 46px rgba(190, 154, 100, 0.16);
-  animation: giftLetterReveal 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform: none;
+  will-change: opacity;
+}
+
+.gift-letter-sheet.is-handoff-measuring {
+  user-select: none;
 }
 
 .gift-letter-paper-grain {
@@ -1514,7 +1238,6 @@ body,
   letter-spacing: 0.14em;
   color: #241b12;
   text-shadow: 0 1px 1px rgba(176, 140, 86, 0.16);
-  animation: giftInkReveal 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
 }
 
 .gift-letter-body {
@@ -1527,7 +1250,6 @@ body,
   color: #3d3124;
   white-space: pre-wrap;
   text-align: left;
-  animation: giftInkReveal 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.28s both;
 }
 
 .gift-letter-footer {
@@ -1561,20 +1283,21 @@ body,
 }
 
 .gift-letter-chop {
-  width: 28px;
-  height: 28px;
+  box-sizing: border-box;
+  width: 24px;
+  height: 34px;
   border-radius: 4px;
   border: 1.5px solid #9d342a;
   color: #9d342a;
   font-family: 'STKaiti', 'KaiTi', 'Songti SC', serif;
   font-size: 10px;
-  line-height: 1.1;
+  line-height: 1.15;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  writing-mode: vertical-rl;
-  letter-spacing: 0.05em;
-  opacity: 0.82;
+  letter-spacing: 0;
+  opacity: 0.84;
 }
 
 .gift-letter-actions {
@@ -1917,64 +1640,6 @@ body,
   80% { transform: translateX(3px); }
 }
 
-@keyframes waxSealUnseal {
-  0% {
-    transform: translate(-50%, -50%) scale(1);
-    opacity: 1;
-  }
-  24% {
-    transform: translate(-50%, -48%) scale(0.92);
-    opacity: 1;
-  }
-  52% {
-    transform: translate(-50%, -51%) scale(1.02);
-    opacity: 0.96;
-  }
-  100% {
-    transform: translate(-50%, -66%) scale(1.06);
-    opacity: 0;
-  }
-}
-
-@keyframes waxCrackGlow {
-  0% {
-    opacity: 0;
-    stroke-dashoffset: 160;
-  }
-  35% {
-    opacity: 0.95;
-    stroke-dashoffset: 38;
-  }
-  100% {
-    opacity: 0.85;
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes giftLetterReveal {
-  from {
-    opacity: 0;
-    transform: translateY(16px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes giftInkReveal {
-  from {
-    opacity: 0;
-    filter: blur(3px);
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    filter: blur(0);
-    transform: translateY(0);
-  }
-}
-
 @media (max-width: 768px) {
   .gift-seal-dock {
     bottom: max(90px, calc(env(safe-area-inset-bottom) + 84px));
@@ -2004,9 +1669,8 @@ body,
     width: 100%;
   }
 
-  .env-wax-seal {
-    width: 72px;
-    height: 72px;
+  .gift-3d-hud-footer {
+    margin-bottom: max(22px, calc(env(safe-area-inset-bottom) + 18px));
   }
 
   .gift-letter-sheet {
@@ -2035,21 +1699,7 @@ body,
   .gift-engraving-plaque,
   .gift-modal-backdrop,
   .gift-passphrase-card,
-  .gift-couture-stage,
-  .env-wax-seal,
-  .env-wax-crack,
-  .gift-letter-sheet,
-  .gift-letter-title,
-  .gift-letter-body {
+  .gift-letter-sheet {
     animation: none !important;
-  }
-
-  .env-flap-hinge,
-  .env-flap-shadow,
-  .env-letter-card,
-  .env-back-wall,
-  .env-front-pocket,
-  .env-wax-seal {
-    transition-duration: 0.08s !important;
   }
 }

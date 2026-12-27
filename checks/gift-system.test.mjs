@@ -288,3 +288,40 @@ test('语音暗号匹配：急停最高优先、同音容错生效、否定与�
   const mainMode = parseVoiceCandidates(['星河']);
   assert.equal(mainMode, null);
 });
+
+test('3D 拆封八阶连续状态机：里程碑单向有序推进与中途 Esc 安全中断恢复', () => {
+  const testGift = {
+    ...createPresetGiftConfig('parents'),
+    letterTitle: '虚构展信测试',
+    passphrase: '流光',
+  };
+
+  useBlossomStore.getState().applyRouteState('gift', testGift, null);
+  useBlossomStore.getState().skipIntro();
+  assert.equal(useBlossomStore.getState().giftCardStage, 'closed');
+
+  assert.equal(useBlossomStore.getState().openPassphraseGate(), true);
+  assert.equal(useBlossomStore.getState().giftCardStage, 'passphrase');
+
+  assert.equal(useBlossomStore.getState().unlockGiftCard('manual'), true);
+  assert.equal(useBlossomStore.getState().giftCardStage, 'transitioning');
+
+  for (const stage of ['envelope', 'unsealing', 'flapping', 'extracting', 'letter']) {
+    useBlossomStore.getState().setGiftCardStage(stage);
+    assert.equal(useBlossomStore.getState().giftCardStage, stage);
+  }
+
+  // 收起重开并在拆蜡/掀盖中途触发关闭（Esc 安全中断）：必须归位 closed 且保留常驻火漆入口
+  useBlossomStore.getState().closeGiftCard();
+  assert.equal(useBlossomStore.getState().giftCardStage, 'closed');
+  assert.equal(useBlossomStore.getState().giftClueState, 'seal_only');
+
+  assert.equal(useBlossomStore.getState().openPassphraseGate(), true);
+  assert.equal(useBlossomStore.getState().unlockGiftCard('voice'), true);
+  useBlossomStore.getState().setGiftCardStage('flapping');
+  useBlossomStore.getState().closeGiftCard();
+  assert.equal(useBlossomStore.getState().giftCardStage, 'closed');
+  assert.equal(useBlossomStore.getState().giftClueState, 'seal_only');
+
+  useBlossomStore.getState().applyRouteState('main', null, null);
+});
