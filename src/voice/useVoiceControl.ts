@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useBlossomStore } from '../store/useBlossomStore';
 import { createVoiceCommandDeduper, parseVoiceCandidates } from './voiceCommands';
 import { WebSpeechVoiceEngine, type VoiceCandidate, type VoiceEngine } from './voiceEngine';
@@ -196,18 +196,21 @@ export function useVoiceControl(engineOverride?: VoiceEngine): VoiceControlHandl
     };
   }, [stop]);
 
-  return {
-    supported,
-    get listening() {
-      return runningRef.current;
-    },
-    start,
-    stop,
-    toggle,
-    startPtt,
-    stopPtt,
-    execTranscript,
-  };
+  return useMemo(
+    () => ({
+      supported,
+      get listening() {
+        return runningRef.current;
+      },
+      start,
+      stop,
+      toggle,
+      startPtt,
+      stopPtt,
+      execTranscript,
+    }),
+    [supported, start, stop, toggle, startPtt, stopPtt, execTranscript],
+  );
 }
 
 function parsedTextFallback(candidates: readonly (string | VoiceCandidate)[]): string {

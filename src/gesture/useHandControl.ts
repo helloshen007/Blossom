@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { createHandKinematicsAnalyzer, type Point3D } from './gestureMath';
 import { liveTelemetry, useBlossomStore } from '../store/useBlossomStore';
 import { MINERAL_THEMES } from '../types/blossom';
@@ -618,14 +618,17 @@ export function useHandControl(): HandControlHandle {
     [applyTelemetry],
   );
 
-  return {
-    get running() {
-      return stateRef.current.running;
-    },
-    start,
-    stop,
-    videoRef,
-    overlayRef,
-    feedSyntheticLandmarks,
-  };
+  return useMemo(
+    () => ({
+      get running() {
+        return stateRef.current.running;
+      },
+      start,
+      stop,
+      videoRef,
+      overlayRef,
+      feedSyntheticLandmarks,
+    }),
+    [start, stop, feedSyntheticLandmarks],
+  );
 }

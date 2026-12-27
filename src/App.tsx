@@ -94,13 +94,18 @@ export function App() {
     return () => mq.removeEventListener('change', sync);
   }, []);
 
+  const handControlRef = useRef(handControl);
+  const voiceControlRef = useRef(voiceControl);
+  handControlRef.current = handControl;
+  voiceControlRef.current = voiceControl;
+
   // 三态路由同步（/ 原版主站 | /#studio 赠礼工坊 | /#gift=<payload> 收礼体验）
-  // 每次切换均彻底释放语音/手势并原子重置状态，确保不同赠礼与主站绝对零串联
+  // 仅在首次挂载与 hashchange 时触发，避免组件重渲染误触发 stop/重置状态
   useEffect(() => {
     const syncRoute = async () => {
       const seq = ++routeSeqRef.current;
-      if (voiceControl.listening) voiceControl.stop('切换页面模式，已释放麦克风。');
-      if (handControl.running) handControl.stop('切换页面模式，已释放摄像头。');
+      if (voiceControlRef.current.listening) voiceControlRef.current.stop('切换页面模式，已释放麦克风。');
+      if (handControlRef.current.running) handControlRef.current.stop('切换页面模式，已释放摄像头。');
 
       const parsed = parseRouteFromHash(window.location.hash);
       if (parsed.mode === 'main') {
@@ -139,7 +144,7 @@ export function App() {
       routeSeqRef.current++;
       window.removeEventListener('hashchange', onHashChange);
     };
-  }, [handControl, voiceControl]);
+  }, []);
 
   useEffect(() => {
     window.gestureBloom = Object.freeze({
