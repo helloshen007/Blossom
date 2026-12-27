@@ -564,16 +564,18 @@ export function GiftExperienceOverlay({ voiceControl }: GiftExperienceOverlayPro
                 {hasBody && <p className="gift-letter-body">{activeGift.letterBody}</p>}
               </div>
 
-              <footer className="gift-letter-footer">
-                <div className="gift-letter-meta">
-                  <span className="gift-letter-signature">{activeGift.signature}</span>
-                  {activeGift.dateText && <span className="gift-letter-date">{activeGift.dateText}</span>}
-                </div>
-                <span className="gift-letter-chop" aria-hidden="true">
-                  <span>莲</span>
-                  <span>印</span>
-                </span>
-              </footer>
+              {(activeGift.signature || activeGift.dateText) && (
+                <footer className="gift-letter-footer">
+                  <div className="gift-letter-meta">
+                    {activeGift.signature && <span className="gift-letter-signature">{activeGift.signature}</span>}
+                    {activeGift.dateText && <span className="gift-letter-date">{activeGift.dateText}</span>}
+                  </div>
+                  <span className="gift-letter-chop" aria-hidden="true">
+                    <span>莲</span>
+                    <span>印</span>
+                  </span>
+                </footer>
+              )}
 
               <div className="gift-letter-actions">
                 <button

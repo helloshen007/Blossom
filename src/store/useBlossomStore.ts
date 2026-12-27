@@ -18,7 +18,8 @@ import type {
 import type { AppRouteMode, GiftConfigV1, GiftIntroKey } from '../gift/giftConfig';
 import { soundEngine } from '../utils/soundEngine';
 
-const introWriteDurationFor = (key: GiftIntroKey): number => (key === 'parents_en' ? 2.9 : 2.25);
+const introWriteDurationFor = (key: GiftIntroKey): number =>
+  key === 'parents_en' ? 2.9 : key === 'for_you' ? 2.35 : 2.25;
 import type { AtomicAction } from '../voice/voiceCommands';
 
 export type GiftCardStage =

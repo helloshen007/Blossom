@@ -112,10 +112,12 @@ export interface BlossomWordParticleData {
   strokeProgress: Float32Array;
 }
 
-export type IntroGlyphKey = 'blossom' | 'parents_en';
+export type IntroGlyphKey = 'blossom' | 'parents_en' | 'for_you';
 
 export function getIntroWriteDuration(introKey: IntroGlyphKey): number {
-  return introKey === 'parents_en' ? 2.9 : 2.25;
+  if (introKey === 'parents_en') return 2.9;
+  if (introKey === 'for_you') return 2.35;
+  return 2.25;
 }
 
 function makeCursiveM(
@@ -307,6 +309,80 @@ const PARENTS_EN_STROKES: readonly CubicSegment[] = (() => {
   }));
 })();
 
+/**
+ * 原创单行连笔手写「For You」三次贝塞尔笔画（严格按自然书写顺序排列）
+ * 舒展优雅，自动水平居中至 x = 0，适配桌面与手机竖屏视口
+ */
+const FOR_YOU_STROKES: readonly CubicSegment[] = (() => {
+  const segs: CubicSegment[] = [];
+  const y0 = -0.18;
+  const h = 0.56;
+  const w = 0.52;
+  const th = 0.048;
+
+  // F（顶部飘逸波浪横、修长微倾主竖与底勾、中段轻盈横画）
+  segs.push(
+    { p0: [-2.42, 0.68], p1: [-2.22, 0.92], p2: [-1.76, 0.88], p3: [-1.42, 0.82], thickness: th * 0.96 },
+    { p0: [-1.96, 0.84], p1: [-2.06, 0.42], p2: [-2.14, 0.04], p3: [-2.28, -0.18], thickness: th * 1.1 },
+    { p0: [-2.28, -0.18], p1: [-2.36, -0.24], p2: [-2.46, -0.18], p3: [-2.38, -0.06], thickness: th * 0.84 },
+    { p0: [-2.22, 0.34], p1: [-2.02, 0.38], p2: [-1.8, 0.38], p3: [-1.62, 0.35], thickness: th * 0.88 },
+  );
+
+  // o
+  segs.push(
+    { p0: [-1.52, 0.14], p1: [-1.6, -0.12], p2: [-1.36, -0.24], p3: [-1.14, -0.16], thickness: th },
+    { p0: [-1.14, -0.16], p1: [-0.94, -0.06], p2: [-0.92, 0.24], p3: [-1.1, 0.34], thickness: th * 0.94 },
+    { p0: [-1.1, 0.34], p1: [-1.28, 0.42], p2: [-1.48, 0.3], p3: [-1.52, 0.14], thickness: th * 0.9 },
+    { p0: [-1.1, 0.34], p1: [-0.98, 0.22], p2: [-0.88, 0.22], p3: [-0.78, 0.3], thickness: th * 0.78 },
+  );
+
+  // r（连笔小写 r：上扬起笔、肩部微顿、顺滑落笔与出锋）
+  segs.push(
+    { p0: [-0.78, 0.3], p1: [-0.7, 0.38], p2: [-0.62, 0.38], p3: [-0.56, 0.32], thickness: th * 0.88 },
+    { p0: [-0.56, 0.32], p1: [-0.6, 0.12], p2: [-0.64, -0.08], p3: [-0.54, -0.18], thickness: th },
+    { p0: [-0.54, -0.18], p1: [-0.44, -0.24], p2: [-0.32, -0.12], p3: [-0.24, 0.04], thickness: th * 0.78 },
+  );
+
+  // Y（大写连笔 Y：左翼上扬入碗、右翼高起直落并划出优雅下延回环）
+  segs.push(
+    { p0: [0.16, 0.74], p1: [0.22, 0.88], p2: [0.34, 0.86], p3: [0.36, 0.62], thickness: th * 0.92 },
+    { p0: [0.36, 0.62], p1: [0.36, 0.26], p2: [0.46, 0.14], p3: [0.64, 0.22], thickness: th },
+    { p0: [0.64, 0.22], p1: [0.8, 0.32], p2: [0.92, 0.62], p3: [0.98, 0.84], thickness: th * 0.94 },
+    { p0: [0.98, 0.84], p1: [0.86, 0.32], p2: [0.7, -0.34], p3: [0.54, -0.78], thickness: th * 1.08 },
+    { p0: [0.54, -0.78], p1: [0.44, -0.94], p2: [0.28, -0.82], p3: [0.38, -0.58], thickness: th * 0.84 },
+    { p0: [0.38, -0.58], p1: [0.5, -0.34], p2: [0.74, -0.14], p3: [0.98, 0.02], thickness: th * 0.76 },
+  );
+
+  // o
+  segs.push(
+    { p0: [1.04, 0.14], p1: [0.96, -0.12], p2: [1.2, -0.24], p3: [1.42, -0.16], thickness: th },
+    { p0: [1.42, -0.16], p1: [1.62, -0.06], p2: [1.64, 0.24], p3: [1.46, 0.34], thickness: th * 0.94 },
+    { p0: [1.46, 0.34], p1: [1.28, 0.42], p2: [1.08, 0.3], p3: [1.04, 0.14], thickness: th * 0.9 },
+    { p0: [1.46, 0.34], p1: [1.56, 0.22], p2: [1.64, 0.16], p3: [1.72, 0.18], thickness: th * 0.76 },
+  );
+
+  // u
+  const uRes = makeCursiveU(1.72, y0, h, w, th);
+  segs.push(...uRes.segs);
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (const s of segs) {
+    for (const p of [s.p0, s.p1, s.p2, s.p3]) {
+      if (p[0] < minX) minX = p[0];
+      if (p[0] > maxX) maxX = p[0];
+    }
+  }
+  const cx = 0.5 * (minX + maxX);
+  return segs.map((s) => ({
+    p0: [s.p0[0] - cx, s.p0[1]] as [number, number],
+    p1: [s.p1[0] - cx, s.p1[1]] as [number, number],
+    p2: [s.p2[0] - cx, s.p2[1]] as [number, number],
+    p3: [s.p3[0] - cx, s.p3[1]] as [number, number],
+    thickness: s.thickness,
+  }));
+})();
+
 function sampleStrokesToParticles(
   strokes: readonly CubicSegment[],
   count: number,
@@ -403,6 +479,16 @@ export function buildIntroWordData(
       xShift: 0,
       baseThick: 0.042,
       seed: 20261228,
+    });
+  }
+  if (introKey === 'for_you') {
+    return sampleStrokesToParticles(FOR_YOU_STROKES, count, {
+      scale: opts.scale ?? 1.02,
+      centerY: opts.centerY ?? 0.14,
+      depthZ: opts.depthZ ?? 0.32,
+      xShift: 0,
+      baseThick: 0.048,
+      seed: 20261229,
     });
   }
   return buildBlossomWordData(count, opts);

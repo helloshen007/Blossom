@@ -28,6 +28,7 @@ const THEME_OPTIONS: { id: MineralThemeId; label: string }[] = [
 
 const INTRO_OPTIONS: { id: GiftIntroKey; label: string }[] = [
   { id: 'parents_en', label: 'To mummy and daddy（双行连笔）' },
+  { id: 'for_you', label: 'For You（单行连笔）' },
   { id: 'blossom', label: 'Blossom（经典连笔）' },
 ];
 

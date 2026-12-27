@@ -325,3 +325,57 @@ test('3D 拆封八阶连续状态机：里程碑单向有序推进与中途 Esc 
 
   useBlossomStore.getState().applyRouteState('main', null, null);
 });
+
+test('单行连笔 for_you 开场与无落款无日期配置：4,200 颗粒子无越界且空落款无损往返', async () => {
+  const data = buildIntroWordData('for_you', 4200);
+  assert.equal(data.positions.length, 4200 * 3);
+  assert.equal(data.strokeProgress.length, 4200);
+  assert.equal(getIntroWriteDuration('for_you'), 2.35);
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let prevProg = -1;
+  let decreases = 0;
+
+  for (let i = 0; i < 4200; i++) {
+    const x = data.positions[i * 3];
+    const y = data.positions[i * 3 + 1];
+    const p = data.strokeProgress[i];
+    assert.ok(Number.isFinite(x) && Number.isFinite(y));
+    if (p < prevProg - 1e-6) decreases++;
+    prevProg = p;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+
+  assert.equal(decreases, 0, 'for_you stroke progress must advance monotonically');
+  assert.ok(minX > -2.65 && maxX < 2.65, `X bounds [${minX.toFixed(2)}, ${maxX.toFixed(2)}] must fit cleanly`);
+  assert.ok(minY > -1.25 && maxY < 1.38, `Y bounds [${minY.toFixed(2)}, ${maxY.toFixed(2)}] must fit cleanly`);
+  assert.ok(Math.abs(minX + maxX) < 0.25, 'horizontally balanced around x=0');
+
+  const cfg = {
+    ...createPresetGiftConfig('friend'),
+    introKey: 'for_you',
+    theme: 'rose',
+    autoDance: true,
+    clueText: '说对暗号，解锁隐藏彩蛋',
+    passphrase: '示例',
+    letterTitle: '虚构彩蛋测试',
+    letterBody: '',
+    signature: '',
+    dateText: '',
+    engraving: 'neutral sample',
+  };
+  const encoded = await encodeGiftPayload(cfg);
+  assert.equal(encoded.ok, true);
+  const decoded = await decodeGiftPayload(encoded.token);
+  assert.equal(decoded.ok, true);
+  assert.equal(decoded.config.introKey, 'for_you');
+  assert.equal(decoded.config.signature, '');
+  assert.equal(decoded.config.dateText, '');
+  assert.equal(decoded.config.engraving, 'neutral sample');
+});

@@ -904,7 +904,7 @@ export function createXuanLetterFrontTexture(
     }
 
     const sigEl = domLetterEl.querySelector('.gift-letter-signature') as HTMLElement | null;
-    if (sigEl) {
+    if (sigEl && gift.signature) {
       const cs = window.getComputedStyle(sigEl);
       ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
       setLetterSpacing(cs.letterSpacing);

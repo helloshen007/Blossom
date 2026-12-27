@@ -8,7 +8,7 @@ export const GIFT_MAX_DECOMPRESSED_BYTES = 4096;
 export const STUDIO_DRAFT_STORAGE_KEY = 'blossom.gift.studio.draft.v1';
 
 export type GiftPresetId = 'parents' | 'friend' | 'mentor' | 'executive' | 'custom';
-export type GiftIntroKey = 'blossom' | 'parents_en';
+export type GiftIntroKey = 'blossom' | 'parents_en' | 'for_you';
 export type AppRouteMode = 'main' | 'gift' | 'studio';
 
 export interface GiftConfigV1 {
@@ -207,7 +207,7 @@ const LEGACY_BASELINE: Readonly<PresetPublicBaseline> = Object.freeze({
 export const GIFT_PRESET_ORDER: readonly GiftPresetId[] = ['parents', 'friend', 'mentor', 'executive', 'custom'];
 
 const VALID_PRESETS = new Set<string>(GIFT_PRESET_ORDER);
-const VALID_INTROS = new Set<string>(['blossom', 'parents_en']);
+const VALID_INTROS = new Set<string>(['blossom', 'parents_en', 'for_you']);
 const VALID_THEMES = new Set<string>(['ocean', 'rose', 'amber']);
 
 const FORBIDDEN_INPUT_RE = /(?:<[^>]*>|javascript:|data:|vbscript:|https?:\/\/|file:\/\/)/i;
@@ -269,7 +269,7 @@ export function validateGiftConfig(config: GiftConfigV1): GiftValidationResult {
   checkStr('passphrase', false, '语音暗号');
   checkStr('letterTitle', true, '信笺主大字');
   checkStr('letterBody', false, '信笺正文');
-  checkStr('signature', true, '落款');
+  checkStr('signature', false, '落款');
   checkStr('dateText', false, '日期');
   checkStr('engraving', false, '隐藏铭文');
 
@@ -321,7 +321,7 @@ function toWire(cfg: GiftConfigV1): GiftWireV1 {
   const body = cleanTextField(cfg.letterBody, true);
   if (body) wire.b = body;
   const sig = cleanTextField(cfg.signature);
-  if (sig && sig !== baseline.signature) wire.s = sig;
+  if (sig !== baseline.signature) wire.s = sig;
   const dt = cleanTextField(cfg.dateText);
   if (dt) wire.dt = dt;
   const eng = cleanTextField(cfg.engraving);
@@ -675,7 +675,7 @@ export async function resolveEmbeddedGiftFromEnv(
     letterBody:
       typeof metaEnv.VITE_GIFT_BODY === 'string' ? cleanTextField(metaEnv.VITE_GIFT_BODY, true) : '',
     signature:
-      typeof metaEnv.VITE_GIFT_SIGNATURE === 'string' && metaEnv.VITE_GIFT_SIGNATURE.trim()
+      typeof metaEnv.VITE_GIFT_SIGNATURE === 'string'
         ? cleanTextField(metaEnv.VITE_GIFT_SIGNATURE)
         : base.signature,
     dateText:
@@ -748,7 +748,7 @@ export function importGiftJson(
       passphrase: cleanTextField(raw.passphrase ?? ''),
       letterTitle: cleanTextField(raw.letterTitle ?? ''),
       letterBody: cleanTextField(raw.letterBody ?? '', true),
-      signature: cleanTextField(raw.signature ?? 'helloshen007'),
+      signature: raw.signature !== undefined ? cleanTextField(raw.signature) : 'helloshen007',
       dateText: cleanTextField(raw.dateText ?? ''),
       engraving: cleanTextField(raw.engraving ?? ''),
     };
