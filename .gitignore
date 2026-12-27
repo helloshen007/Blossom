@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.vite/
+.tools/
+.npmrc
+.env
+.env.*
+PROJECT_STATE.md
+checks/tmp/
+checks/artifacts/
+*.log

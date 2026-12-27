@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <circle cx="32" cy="32" r="28" stroke="#8FAECB" stroke-opacity="0.32" stroke-width="1.2"/>
+  <path d="M32 7C37 16 40 23 32 32C24 23 27 16 32 7Z" stroke="#9FD0EE" stroke-width="1.4" fill="#6E95B8" fill-opacity="0.22"/>
+  <path d="M53.6 19.5C48.3 28.4 42.7 32.8 32 32C35.8 21.6 42.8 18.8 53.6 19.5Z" stroke="#9FD0EE" stroke-width="1.4" fill="#6E95B8" fill-opacity="0.18"/>
+  <path d="M53.6 44.5C42.8 45.2 35.8 42.4 32 32C42.7 31.2 48.3 35.6 53.6 44.5Z" stroke="#9FD0EE" stroke-width="1.4" fill="#6E95B8" fill-opacity="0.18"/>
+  <path d="M32 57C27 48 24 41 32 32C40 41 37 48 32 57Z" stroke="#9FD0EE" stroke-width="1.4" fill="#6E95B8" fill-opacity="0.22"/>
+  <path d="M10.4 44.5C15.7 35.6 21.3 31.2 32 32C28.2 42.4 21.2 45.2 10.4 44.5Z" stroke="#9FD0EE" stroke-width="1.4" fill="#6E95B8" fill-opacity="0.18"/>
+  <path d="M10.4 19.5C21.2 18.8 28.2 21.6 32 32C21.3 32.8 15.7 28.4 10.4 19.5Z" stroke="#9FD0EE" stroke-width="1.4" fill="#6E95B8" fill-opacity="0.18"/>
+  <polygon points="32,25 37,32 32,39 27,32" fill="#E2A265" stroke="#F6E2C4" stroke-width="1.2"/>
+</svg>
