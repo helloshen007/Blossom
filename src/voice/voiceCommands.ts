@@ -37,7 +37,8 @@ export type AtomicAction =
   | { domain: 'camera'; op: 'reset' }
   | { domain: 'system'; op: 'undo' }
   | { domain: 'system'; op: 'replay_intro' }
-  | { domain: 'system'; op: 'enter_sandbox' };
+  | { domain: 'system'; op: 'enter_sandbox' }
+  | { domain: 'system'; op: 'open_gift_card' };
 
 export interface ParsedVoiceUtterance {
   actions: AtomicAction[];
@@ -648,11 +649,109 @@ export function parseVoiceCommand(raw: string): ParsedVoiceUtterance | null {
 }
 
 /**
+ * 通用中文 ASR 同音音节归一化表（仅含通用汉语语音同音聚类，不含任何私人暗号）
+ * 用于在收礼模式下对用户自定义的任意中文暗号提供精准的同音容错。
+ */
+const GENERIC_HOMOPHONE_SYLLABLES: Record<string, string> = {
+  // bao / bei
+  宝: 'bao', 保: 'bao', 包: 'bao', 报: 'bao', 抱: 'bao', 饱: 'bao', 爆: 'bao',
+  贝: 'bei', 备: 'bei', 被: 'bei', 倍: 'bei', 背: 'bei', 杯: 'bei', 北: 'bei',
+  // xing / he
+  星: 'xing', 兴: 'xing', 新: 'xing', 心: 'xing', 行: 'xing', 幸: 'xing',
+  河: 'he', 和: 'he', 合: 'he', 何: 'he', 荷: 'he', 贺: 'he',
+  // hua / kai
+  花: 'hua', 华: 'hua', 画: 'hua', 化: 'hua', 话: 'hua',
+  开: 'kai', 凯: 'kai', 楷: 'kai',
+  // zhi / jing
+  致: 'zhi', 志: 'zhi', 知: 'zhi', 之: 'zhi', 至: 'zhi', 智: 'zhi',
+  敬: 'jing', 静: 'jing', 景: 'jing', 净: 'jing', 晶: 'jing',
+  // shun / sui / an / kang
+  顺: 'shun', 瞬: 'shun', 润: 'shun',
+  遂: 'sui', 岁: 'sui', 碎: 'sui', 随: 'sui',
+  安: 'an', 暗: 'an', 按: 'an',
+  康: 'kang', 慷: 'kang',
+  // zhan / fang / meng / guang
+  绽: 'zhan', 展: 'zhan', 站: 'zhan', 战: 'zhan',
+  放: 'fang', 方: 'fang', 芳: 'fang', 访: 'fang',
+  梦: 'meng', 萌: 'meng', 孟: 'meng',
+  光: 'guang', 广: 'guang',
+};
+
+const PASSPHRASE_NEGATION_RE = /(?:别|不要|不是|没|不用|不要说|别说|别喊|别叫|不是说|没说|不想|不叫)/;
+const PASSPHRASE_FRAME_RE = /^(?:暗号(?:是)?|叫一声|叫声|喊一声|喊声|说一声|说|喊|叫|来一句|亲爱的|乖|小|我的|我们的)?\s*/;
+const PASSPHRASE_TAIL_RE = /(?:呀|啊|呢|吧|嘛|哦|呦|哟|儿|来|出来|开门|解锁|彩蛋)?$/;
+
+function toPhoneticTokens(str: string): string[] {
+  const out: string[] = [];
+  for (const ch of str) {
+    if (/[\s\p{P}]/u.test(ch)) continue;
+    out.push(GENERIC_HOMOPHONE_SYLLABLES[ch] ?? ch.toLowerCase());
+  }
+  return out;
+}
+
+/**
+ * 语境感知的赠礼暗号匹配器：
+ * - 拒绝否定句（如「别说XX」「不要叫XX」）
+ * - 拒绝长闲聊中的偶然子串命中（仅接受独立短句或明确呼唤/暗号句式）
+ * - 结合通用汉语同音音节容错，支持最多 5 个语音候选
+ */
+export function matchGiftPassphrase(
+  candidates: readonly (string | VoiceCandidate)[],
+  passphraseRaw: string,
+): ParsedVoiceUtterance | null {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const targetNorm = normalizeVoiceText(passphraseRaw).replace(/[\s\p{P}]/gu, '');
+  if (!targetNorm) return null;
+  const targetTokens = toPhoneticTokens(targetNorm);
+  if (targetTokens.length === 0) return null;
+
+  const limit = Math.min(5, candidates.length);
+  for (let i = 0; i < limit; i++) {
+    const item = candidates[i];
+    const rawText = typeof item === 'string' ? item : item.text;
+    if (!rawText || !rawText.trim()) continue;
+
+    const norm = normalizeVoiceText(rawText).replace(/[，。！？、,.!?]/g, '').trim();
+    if (!norm || PASSPHRASE_NEGATION_RE.test(norm)) continue;
+
+    // 仅在短句或明确呼唤语境中匹配，避免无关长对话误触发
+    const stripped = norm.replace(PASSPHRASE_FRAME_RE, '').replace(PASSPHRASE_TAIL_RE, '').replace(/\s+/g, '');
+    if (!stripped) continue;
+    if ([...norm].length > [...targetNorm].length + 6 && stripped !== targetNorm) continue;
+
+    const exactHit = stripped === targetNorm || (norm.length <= targetNorm.length + 2 && norm.includes(targetNorm));
+    let phoneticHit = false;
+    if (!exactHit && targetTokens.length >= 2) {
+      const candTokens = toPhoneticTokens(stripped);
+      if (candTokens.length === targetTokens.length) {
+        phoneticHit = candTokens.every((tk, idx) => tk === targetTokens[idx]);
+      }
+    }
+
+    if (exactHit || phoneticHit) {
+      const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      return {
+        actions: [{ domain: 'system', op: 'open_gift_card' }],
+        label: '暗号已解锁 · 开启信笺',
+        canonicalKey: 'system:open_gift_card',
+        isUrgent: false,
+        parseMs: Number(Math.max(0, t1 - t0).toFixed(3)),
+        score: 25,
+        matchedText: rawText.trim(),
+      };
+    }
+  }
+  return null;
+}
+
+/**
  * V3 多候选联合评分解析器（最多评估 Web Speech 返回的 5 个候选，也兼容 1~4 个候选）
- * - 即使第 1 候选被浏览器听歪，只要第 2~5 候选或经同音纠错后命中有效意图，立刻高分胜出执行
+ * 优先级：1) 急停最高优先 → 2) 收礼模式配置暗号 → 3) 常规六大原子指令
  */
 export function parseVoiceCandidates(
   candidates: readonly (string | VoiceCandidate)[],
+  opts?: { giftPassphrase?: string },
 ): ParsedVoiceUtterance | null {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   if (!candidates || candidates.length === 0) return null;
@@ -670,11 +769,26 @@ export function parseVoiceCandidates(
     const parsed = parseVoiceCommand(text);
     if (!parsed) continue;
 
-    // 综合得分 = 意图清晰度得分 + 候选置信度加权 - 靠后候选举轻惩罚
+    // 综合得分 = 意图清晰度得分 + 候选置信度加权 - 靠后候选轻微惩罚
     const rankScore = parsed.score + Math.max(0, Math.min(1, conf)) * 3.5 - i * 0.65;
     if (rankScore > bestRank) {
       bestRank = rankScore;
       best = parsed;
+    }
+  }
+
+  // 1) 急停始终保持最高优先级
+  if (best?.isUrgent) {
+    const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    return { ...best, parseMs: Number(Math.max(0, t1 - t0).toFixed(3)) };
+  }
+
+  // 2) 收礼模式下，配置的彩蛋暗号优先于普通控制意图
+  if (opts?.giftPassphrase && opts.giftPassphrase.trim()) {
+    const giftHit = matchGiftPassphrase(candidates, opts.giftPassphrase);
+    if (giftHit) {
+      const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      return { ...giftHit, parseMs: Number(Math.max(0, t1 - t0).toFixed(3)) };
     }
   }
 

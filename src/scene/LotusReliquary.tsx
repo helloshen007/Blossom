@@ -61,7 +61,14 @@ import {
   evaluateDanceChoreography,
   type DanceDriverInput,
 } from '../utils/danceChoreography';
-import { createJellyPhysics, resetJellyPhysics, stepJellyPhysics } from '../utils/helloParticles';
+import {
+  buildIntroWordData,
+  createJellyPhysics,
+  getIntroWriteDuration,
+  resetJellyPhysics,
+  stepJellyPhysics,
+  type IntroGlyphKey,
+} from '../utils/helloParticles';
 import { soundEngine } from '../utils/soundEngine';
 
 const { damp, clamp } = THREE.MathUtils;
@@ -583,6 +590,7 @@ export function LotusReliquary() {
     seedSpin: 0,
     lastSnapSeq: 0,
     lastJellyResetSeq: 0,
+    lastIntroKey: 'blossom' as IntroGlyphKey,
     fpsAccumSec: 0,
     fpsFrames: 0,
     frameSamples: [] as number[],
@@ -663,8 +671,27 @@ export function LotusReliquary() {
     const root = rootRef.current;
     if (!root) return;
 
-    // 0) V3 三幕虚实凝结状态机：纯黑果冻 Hello → 真实花表粒子塑形 → 自底向上晶体扫光凝结实体
+    // 0) V3 三幕虚实凝结状态机：纯黑果冻手写 → 真实花表粒子塑形 → 自底向上晶体扫光凝结实体
     bundle.uIsMobile.value = state.size.width < 768 ? 1.0 : 0.0;
+    if (k.lastIntroKey !== store.giftIntroKey) {
+      k.lastIntroKey = store.giftIntroKey;
+      const nextWord = buildIntroWordData(store.giftIntroKey, 4200, {
+        centerY: store.giftIntroKey === 'parents_en' ? 0.08 : 0.14,
+        scale: store.giftIntroKey === 'parents_en' ? 1.0 : 1.02,
+        depthZ: 0.32,
+      });
+      const posAttr = bundle.pollenGeo.getAttribute('aTextPos') as THREE.BufferAttribute;
+      const progAttr = bundle.pollenGeo.getAttribute('aStrokeProgress') as THREE.BufferAttribute;
+      (posAttr.array as Float32Array).set(nextWord.positions);
+      (progAttr.array as Float32Array).set(nextWord.strokeProgress);
+      posAttr.needsUpdate = true;
+      progAttr.needsUpdate = true;
+      bundle.jellyPhysics.basePos.set(nextWord.positions);
+      resetJellyPhysics(bundle.jellyPhysics);
+      const jellyAttr = bundle.pollenGeo.getAttribute('aJellyOffset') as THREE.BufferAttribute;
+      (jellyAttr.array as Float32Array).fill(0);
+      jellyAttr.needsUpdate = true;
+    }
     if (k.lastJellyResetSeq !== liveTelemetry.jellyResetSeq) {
       k.lastJellyResetSeq = liveTelemetry.jellyResetSeq;
       resetJellyPhysics(bundle.jellyPhysics);
@@ -677,8 +704,8 @@ export function LotusReliquary() {
     if (intro === 'hello') {
       liveTelemetry.morphToFlower = 0;
       liveTelemetry.materialize = 0;
-      // 真实时间驱动（dt 积分，与帧率无关）：约 2.25 秒按真实连笔弧长从零写出 Blossom
-      const WRITE_DUR = 2.25;
+      // 真实时间驱动（dt 积分，与帧率无关）：Blossom 约 2.25 秒，双行 To mummy and daddy 约 2.90 秒
+      const WRITE_DUR = getIntroWriteDuration(store.giftIntroKey);
       if (reduced) {
         liveTelemetry.writeElapsed = WRITE_DUR;
         liveTelemetry.writeProgress = 1;
@@ -744,6 +771,9 @@ export function LotusReliquary() {
         liveTelemetry.materialize = 1;
         liveTelemetry.introTimer = 0;
         store.setIntroPhase('done', '');
+        if (store.activeGift?.autoDance && !reduced) {
+          store.setDanceMode(true);
+        }
       }
     } else {
       liveTelemetry.morphToFlower = 1;

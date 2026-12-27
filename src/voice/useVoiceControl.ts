@@ -42,12 +42,15 @@ export function useVoiceControl(engineOverride?: VoiceEngine): VoiceControlHandl
       const isFinal = opts?.isFinal ?? true;
       const utteranceId = opts?.utteranceId ?? ++manualUtteranceRef.current;
 
-      const parsed = parseVoiceCandidates(candidates);
+      const st = useBlossomStore.getState();
+      const giftPassphrase =
+        st.appMode !== 'main' && st.introPhase === 'done' && st.giftCardStage === 'closed'
+          ? st.activeGift?.passphrase
+          : undefined;
+      const parsed = parseVoiceCandidates(candidates, { giftPassphrase });
       if (!parsed) {
         if (isFinal) {
-          useBlossomStore
-            .getState()
-            .pushVoiceEcho(text || parsedTextFallback(candidates), '没太听清，试试说「打开」「拆开」「看齿轮」「换个颜色」');
+          st.pushVoiceEcho(text || parsedTextFallback(candidates), '没太听清，试试说「打开」「拆开」「看齿轮」「换个颜色」');
         }
         return false;
       }

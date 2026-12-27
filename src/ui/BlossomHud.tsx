@@ -47,6 +47,9 @@ export function BlossomHud({
   handControl: HandControlHandle;
   voiceControl: VoiceControlHandle;
 }) {
+  const appMode = useBlossomStore((s) => s.appMode);
+  const giftCardStage = useBlossomStore((s) => s.giftCardStage);
+  const giftError = useBlossomStore((s) => s.giftError);
   const introPhase = useBlossomStore((s) => s.introPhase);
   const introWriteReady = useBlossomStore((s) => s.introWriteReady);
   const introMessage = useBlossomStore((s) => s.introMessage);
@@ -159,6 +162,7 @@ export function BlossomHud({
 
     const onKeyDown = (e: KeyboardEvent) => {
       const st = useBlossomStore.getState();
+      if (st.appMode === 'studio' || st.giftCardStage !== 'closed' || st.giftError) return;
       if (st.introPhase === 'hello' && (e.code === 'Enter' || e.code === 'Space')) {
         e.preventDefault();
         handleAwaken();
@@ -190,6 +194,11 @@ export function BlossomHud({
 
   const cameraActive = cameraPhase !== 'off' && cameraPhase !== 'error';
   const voiceListening = voicePhase === 'listening' || voicePhase === 'permission';
+
+  // 赠礼工坊或信封/信笺展示期间隐藏主 HUD，避免背景控件干扰与误触
+  if (appMode === 'studio' || giftCardStage !== 'closed' || giftError) {
+    return null;
+  }
 
   // 开场三幕覆盖层（无麦克风/摄像头弹窗，极简高级）
   if (introPhase !== 'done') {

@@ -15,8 +15,14 @@ import type {
   VoiceListenMode,
   VoicePhase,
 } from '../types/blossom';
+import type { AppRouteMode, GiftConfigV1, GiftIntroKey } from '../gift/giftConfig';
 import { soundEngine } from '../utils/soundEngine';
+
+const introWriteDurationFor = (key: GiftIntroKey): number => (key === 'parents_en' ? 2.9 : 2.25);
 import type { AtomicAction } from '../voice/voiceCommands';
+
+export type GiftCardStage = 'closed' | 'transitioning' | 'envelope' | 'opening' | 'letter';
+export type GiftClueState = 'hidden' | 'full' | 'seal_only';
 
 export const PETAL_SAFE_BOUNDS = Object.freeze({
   minRadius: 1.25,
@@ -352,6 +358,15 @@ export interface BlossomStoreState {
   handDetected: boolean;
   handOpennessDisplay: number | null;
 
+  /** 个性化数字赠礼三态与礼卡状态机（主站模式保持纯净默认） */
+  appMode: AppRouteMode;
+  activeGift: GiftConfigV1 | null;
+  giftError: string | null;
+  giftIntroKey: GiftIntroKey;
+  giftCardStage: GiftCardStage;
+  giftClueState: GiftClueState;
+  giftEngravingSeq: number;
+
   introWriteReady: boolean;
   /** V3 开场三幕控制 */
   setIntroWriteReady: (ready: boolean) => void;
@@ -360,6 +375,20 @@ export interface BlossomStoreState {
   skipIntro: () => void;
   enterSandboxFromHello: () => void;
   replayIntro: () => void;
+
+  /** 赠礼路由、工坊预览与礼卡控制 */
+  applyRouteState: (
+    mode: AppRouteMode,
+    gift: GiftConfigV1 | null,
+    error: string | null,
+    opts?: { skipIntro?: boolean },
+  ) => void;
+  syncStudioGift: (gift: GiftConfigV1) => void;
+  triggerGiftCard: () => boolean;
+  setGiftCardStage: (stage: GiftCardStage) => void;
+  closeGiftCard: () => void;
+  setGiftClueState: (state: GiftClueState) => void;
+  triggerGiftEngraving: () => void;
 
   setOpennessUnified: (value: number, opts?: { manual?: boolean; fromAuto?: boolean }) => void;
   syncUiOpenness: (value: number) => void;
@@ -466,6 +495,14 @@ export const useBlossomStore = create<BlossomStoreState>((set, get) => ({
   handDetected: false,
   handOpennessDisplay: null,
 
+  appMode: 'main',
+  activeGift: null,
+  giftError: null,
+  giftIntroKey: 'blossom',
+  giftCardStage: 'closed',
+  giftClueState: 'hidden',
+  giftEngravingSeq: 0,
+
   setIntroWriteReady: (introWriteReady) => {
     if (get().introWriteReady === introWriteReady) return;
     set({ introWriteReady });
@@ -482,7 +519,7 @@ export const useBlossomStore = create<BlossomStoreState>((set, get) => ({
     const cur = get().introPhase;
     if (cur !== 'hello') return;
     liveTelemetry.writeProgress = 1;
-    liveTelemetry.writeElapsed = 2.25;
+    liveTelemetry.writeElapsed = introWriteDurationFor(get().giftIntroKey);
     liveTelemetry.introTimer = 0;
     liveTelemetry.targetOpenness = 0.86;
     liveTelemetry.masterOpenness = 0.86;
@@ -701,7 +738,12 @@ export const useBlossomStore = create<BlossomStoreState>((set, get) => ({
     set({ cameraPreset: 'crown', followPetalId: null, autoOrbitCamera: false });
   },
 
-  setCutaway: (cutaway) => set({ cutaway }),
+  setCutaway: (cutaway) => {
+    set({ cutaway });
+    if (cutaway) {
+      get().triggerGiftEngraving();
+    }
+  },
   setSoundEnabled: (soundEnabled) => set({ soundEnabled }),
   setPureView: (pureView) => set({ pureView }),
   setReducedMotion: (reducedMotion) => set({ reducedMotion }),
@@ -1230,6 +1272,10 @@ export const useBlossomStore = create<BlossomStoreState>((set, get) => ({
             get().enterSandboxFromHello();
             break;
           }
+          if (act.op === 'open_gift_card') {
+            get().triggerGiftCard();
+            break;
+          }
           break;
         }
         case 'aperture': {
@@ -1343,5 +1389,127 @@ export const useBlossomStore = create<BlossomStoreState>((set, get) => ({
   injectSpinImpulse: (omegaDelta) => {
     if (!Number.isFinite(omegaDelta)) return;
     liveTelemetry.spinImpulseVel = Math.max(-2.6, Math.min(2.6, liveTelemetry.spinImpulseVel + omegaDelta));
+  },
+
+  applyRouteState: (mode, gift, error, opts) => {
+    undoStack.length = 0;
+    liveTelemetry.blueprintTarget = 0;
+    liveTelemetry.voiceSpinTargetVel = 0;
+    liveTelemetry.curVoiceSpinVel = 0;
+    liveTelemetry.spinImpulseVel = 0;
+    liveTelemetry.motionSpeedScale = 1.0;
+    liveTelemetry.curSpeedScale = 1.0;
+    liveTelemetry.targetOpenness = 0.86;
+    liveTelemetry.masterOpenness = 0.86;
+    liveTelemetry.snapOpennessSeq++;
+    liveTelemetry.danceTimeSec = 0;
+    liveTelemetry.danceWeight = 0;
+    liveTelemetry.danceMovementIndex = 0;
+    liveTelemetry.cameraRequestSeq++;
+    for (let i = 0; i < 18; i++) {
+      const p = liveTelemetry.petals[i];
+      p.detached = false;
+      p.detachBlend = 0;
+      p.flightMode = 'attached';
+      p.flipped = false;
+      p.reassembleDelaySec = 0;
+      p.latchPlayed = true;
+    }
+    liveTelemetry.disassembledCount = 0;
+
+    const nextTheme: MineralThemeId = gift ? gift.theme : 'ocean';
+    const nextIntroKey: GiftIntroKey = gift ? gift.introKey : 'blossom';
+    const skipToDone = Boolean(opts?.skipIntro || error);
+    if (skipToDone) {
+      liveTelemetry.writeProgress = 1;
+      liveTelemetry.writeElapsed = introWriteDurationFor(nextIntroKey);
+      liveTelemetry.morphToFlower = 1;
+      liveTelemetry.materialize = 1;
+      liveTelemetry.introTimer = 0;
+    } else {
+      liveTelemetry.writeProgress = 0;
+      liveTelemetry.writeElapsed = 0;
+      liveTelemetry.morphToFlower = 0;
+      liveTelemetry.materialize = 0;
+      liveTelemetry.introTimer = 0;
+      liveTelemetry.jellyResetSeq++;
+    }
+
+    set({
+      appMode: mode,
+      activeGift: gift,
+      giftError: error,
+      giftIntroKey: nextIntroKey,
+      giftCardStage: 'closed',
+      giftClueState: 'hidden',
+      theme: nextTheme,
+      introPhase: skipToDone ? 'done' : 'hello',
+      introWriteReady: skipToDone,
+      introMessage: '轻滑拨动粒子，点击唤醒机械花',
+      uiOpenness: 0.86,
+      autoBloom: false,
+      danceMode: false,
+      mode: 'manual',
+      cameraPreset: 'crown',
+      cutaway: false,
+      pureView: false,
+      commandDrawerOpen: false,
+      disassembled: false,
+      assemblyLayout: 'attached',
+      selectedPetal: null,
+      followPetalId: null,
+      autoOrbitCamera: false,
+      voiceSpinVel: 0,
+      motionSpeedScale: 1.0,
+      lifecycle: 'dormant',
+      undoDepth: 0,
+    });
+  },
+
+  syncStudioGift: (gift) => {
+    set((s) => ({
+      activeGift: gift,
+      giftIntroKey: gift.introKey,
+      theme: gift.theme,
+      giftError: null,
+      giftClueState: s.introPhase === 'done' && s.giftCardStage === 'closed' ? 'full' : s.giftClueState,
+    }));
+  },
+
+  triggerGiftCard: () => {
+    const st = get();
+    if (!st.activeGift || st.giftCardStage !== 'closed') return false;
+    // 机械花先泛起一圈温暖黄金叶脉谐振微光再柔焦退景
+    liveTelemetry.resonanceWave = Math.max(liveTelemetry.resonanceWave, 1.0);
+    liveTelemetry.resonanceProgress = 0;
+    soundEngine.playResonanceBurst(0.72);
+    set({
+      giftCardStage: st.reducedMotion ? 'envelope' : 'transitioning',
+      commandDrawerOpen: false,
+      pureView: false,
+    });
+    return true;
+  },
+
+  setGiftCardStage: (giftCardStage) => {
+    set({ giftCardStage });
+  },
+
+  closeGiftCard: () => {
+    set((s) => ({
+      giftCardStage: 'closed',
+      giftClueState: s.activeGift ? 'seal_only' : 'hidden',
+    }));
+  },
+
+  setGiftClueState: (giftClueState) => {
+    if (get().giftClueState === giftClueState) return;
+    set({ giftClueState });
+  },
+
+  triggerGiftEngraving: () => {
+    const st = get();
+    if (!st.activeGift || !st.activeGift.engraving || st.giftCardStage !== 'closed') return;
+    set((s) => ({ giftEngravingSeq: s.giftEngravingSeq + 1 }));
   },
 }));

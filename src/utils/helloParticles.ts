@@ -112,25 +112,218 @@ export interface BlossomWordParticleData {
   strokeProgress: Float32Array;
 }
 
+export type IntroGlyphKey = 'blossom' | 'parents_en';
+
+export function getIntroWriteDuration(introKey: IntroGlyphKey): number {
+  return introKey === 'parents_en' ? 2.9 : 2.25;
+}
+
+function makeCursiveM(
+  x0: number,
+  y0: number,
+  h: number,
+  w: number,
+  thick: number,
+): { segs: CubicSegment[]; endX: number } {
+  const segs: CubicSegment[] = [
+    { p0: [x0, y0 + 0.1 * h], p1: [x0 + 0.05 * w, y0 + 0.88 * h], p2: [x0 + 0.16 * w, y0 + 1.02 * h], p3: [x0 + 0.26 * w, y0 + 0.9 * h], thickness: thick * 0.86 },
+    { p0: [x0 + 0.26 * w, y0 + 0.9 * h], p1: [x0 + 0.31 * w, y0 + 0.68 * h], p2: [x0 + 0.27 * w, y0 + 0.26 * h], p3: [x0 + 0.24 * w, y0 + 0.02 * h], thickness: thick },
+    { p0: [x0 + 0.24 * w, y0 + 0.02 * h], p1: [x0 + 0.36 * w, y0 + 0.72 * h], p2: [x0 + 0.58 * w, y0 + 1.06 * h], p3: [x0 + 0.75 * w, y0 + 0.88 * h], thickness: thick * 0.86 },
+    { p0: [x0 + 0.75 * w, y0 + 0.88 * h], p1: [x0 + 0.82 * w, y0 + 0.68 * h], p2: [x0 + 0.78 * w, y0 + 0.26 * h], p3: [x0 + 0.75 * w, y0 + 0.02 * h], thickness: thick },
+    { p0: [x0 + 0.75 * w, y0 + 0.02 * h], p1: [x0 + 0.87 * w, y0 + 0.72 * h], p2: [x0 + 1.09 * w, y0 + 1.06 * h], p3: [x0 + 1.26 * w, y0 + 0.88 * h], thickness: thick * 0.86 },
+    { p0: [x0 + 1.26 * w, y0 + 0.88 * h], p1: [x0 + 1.33 * w, y0 + 0.66 * h], p2: [x0 + 1.25 * w, y0 + 0.14 * h], p3: [x0 + 1.37 * w, y0 + 0.02 * h], thickness: thick },
+    { p0: [x0 + 1.37 * w, y0 + 0.02 * h], p1: [x0 + 1.46 * w, y0 - 0.04 * h], p2: [x0 + 1.56 * w, y0 + 0.06 * h], p3: [x0 + 1.65 * w, y0 + 0.24 * h], thickness: thick * 0.76 },
+  ];
+  return { segs, endX: x0 + 1.65 * w };
+}
+
+function makeCursiveN(
+  x0: number,
+  y0: number,
+  h: number,
+  w: number,
+  thick: number,
+): { segs: CubicSegment[]; endX: number } {
+  const segs: CubicSegment[] = [
+    { p0: [x0, y0 + 0.22 * h], p1: [x0 + 0.06 * w, y0 + 0.88 * h], p2: [x0 + 0.18 * w, y0 + 1.04 * h], p3: [x0 + 0.28 * w, y0 + 0.9 * h], thickness: thick * 0.86 },
+    { p0: [x0 + 0.28 * w, y0 + 0.9 * h], p1: [x0 + 0.34 * w, y0 + 0.68 * h], p2: [x0 + 0.3 * w, y0 + 0.26 * h], p3: [x0 + 0.27 * w, y0 + 0.02 * h], thickness: thick },
+    { p0: [x0 + 0.27 * w, y0 + 0.02 * h], p1: [x0 + 0.4 * w, y0 + 0.72 * h], p2: [x0 + 0.66 * w, y0 + 1.06 * h], p3: [x0 + 0.83 * w, y0 + 0.88 * h], thickness: thick * 0.86 },
+    { p0: [x0 + 0.83 * w, y0 + 0.88 * h], p1: [x0 + 0.9 * w, y0 + 0.66 * h], p2: [x0 + 0.82 * w, y0 + 0.14 * h], p3: [x0 + 0.96 * w, y0 + 0.02 * h], thickness: thick },
+    { p0: [x0 + 0.96 * w, y0 + 0.02 * h], p1: [x0 + 1.06 * w, y0 - 0.04 * h], p2: [x0 + 1.16 * w, y0 + 0.08 * h], p3: [x0 + 1.25 * w, y0 + 0.24 * h], thickness: thick * 0.76 },
+  ];
+  return { segs, endX: x0 + 1.25 * w };
+}
+
+function makeCursiveU(
+  x0: number,
+  y0: number,
+  h: number,
+  w: number,
+  thick: number,
+): { segs: CubicSegment[]; endX: number } {
+  const segs: CubicSegment[] = [
+    { p0: [x0, y0 + 0.24 * h], p1: [x0 + 0.08 * w, y0 + 0.56 * h], p2: [x0 + 0.15 * w, y0 + 0.82 * h], p3: [x0 + 0.19 * w, y0 + 0.96 * h], thickness: thick * 0.82 },
+    { p0: [x0 + 0.19 * w, y0 + 0.96 * h], p1: [x0 + 0.12 * w, y0 + 0.5 * h], p2: [x0 + 0.14 * w, y0 + 0.02 * h], p3: [x0 + 0.38 * w, y0], thickness: thick },
+    { p0: [x0 + 0.38 * w, y0], p1: [x0 + 0.58 * w, y0 + 0.02 * h], p2: [x0 + 0.7 * w, y0 + 0.44 * h], p3: [x0 + 0.78 * w, y0 + 0.94 * h], thickness: thick * 0.88 },
+    { p0: [x0 + 0.78 * w, y0 + 0.94 * h], p1: [x0 + 0.71 * w, y0 + 0.5 * h], p2: [x0 + 0.7 * w, y0 + 0.1 * h], p3: [x0 + 0.85 * w, y0 + 0.02 * h], thickness: thick },
+    { p0: [x0 + 0.85 * w, y0 + 0.02 * h], p1: [x0 + 0.96 * w, y0 - 0.02 * h], p2: [x0 + 1.06 * w, y0 + 0.04 * h], p3: [x0 + 1.15 * w, y0 + 0.1 * h], thickness: thick * 0.76 },
+  ];
+  return { segs, endX: x0 + 1.15 * w };
+}
+
+function makeCursiveY(
+  x0: number,
+  y0: number,
+  h: number,
+  w: number,
+  thick: number,
+  finalFlourish: boolean,
+): { segs: CubicSegment[]; endX: number } {
+  const depth = finalFlourish ? 0.92 : 0.72;
+  const segs: CubicSegment[] = [
+    { p0: [x0, y0 + 0.24 * h], p1: [x0 + 0.08 * w, y0 + 0.58 * h], p2: [x0 + 0.15 * w, y0 + 0.82 * h], p3: [x0 + 0.19 * w, y0 + 0.96 * h], thickness: thick * 0.82 },
+    { p0: [x0 + 0.19 * w, y0 + 0.96 * h], p1: [x0 + 0.12 * w, y0 + 0.48 * h], p2: [x0 + 0.14 * w, y0 + 0.02 * h], p3: [x0 + 0.38 * w, y0], thickness: thick },
+    { p0: [x0 + 0.38 * w, y0], p1: [x0 + 0.58 * w, y0 + 0.04 * h], p2: [x0 + 0.7 * w, y0 + 0.46 * h], p3: [x0 + 0.78 * w, y0 + 0.96 * h], thickness: thick * 0.88 },
+    { p0: [x0 + 0.78 * w, y0 + 0.96 * h], p1: [x0 + 0.7 * w, y0 + 0.26 * h], p2: [x0 + 0.6 * w, y0 - 0.36 * h], p3: [x0 + 0.48 * w, y0 - depth * h], thickness: thick },
+    { p0: [x0 + 0.48 * w, y0 - depth * h], p1: [x0 + 0.38 * w, y0 - (depth + 0.18) * h], p2: [x0 + 0.16 * w, y0 - (depth + 0.12) * h], p3: [x0 + 0.19 * w, y0 - (depth - 0.14) * h], thickness: thick * 0.88 },
+    finalFlourish
+      ? { p0: [x0 + 0.19 * w, y0 - (depth - 0.14) * h], p1: [x0 + 0.26 * w, y0 - 0.36 * h], p2: [x0 + 0.8 * w, y0 - 0.04 * h], p3: [x0 + 1.22 * w, y0 + 0.24 * h], thickness: thick * 0.78 }
+      : { p0: [x0 + 0.19 * w, y0 - (depth - 0.14) * h], p1: [x0 + 0.26 * w, y0 - 0.32 * h], p2: [x0 + 0.7 * w, y0 - 0.06 * h], p3: [x0 + 1.02 * w, y0 + 0.16 * h], thickness: thick * 0.78 },
+  ];
+  return { segs, endX: x0 + 1.02 * w };
+}
+
+function makeCursiveA(
+  x0: number,
+  y0: number,
+  h: number,
+  w: number,
+  thick: number,
+  hasLead: boolean,
+): { segs: CubicSegment[]; endX: number } {
+  const segs: CubicSegment[] = [];
+  if (hasLead) {
+    segs.push({ p0: [x0, y0 + 0.24 * h], p1: [x0 + 0.16 * w, y0 + 0.66 * h], p2: [x0 + 0.46 * w, y0 + 0.98 * h], p3: [x0 + 0.68 * w, y0 + 0.84 * h], thickness: thick * 0.78 });
+  }
+  segs.push(
+    { p0: [x0 + 0.68 * w, y0 + 0.84 * h], p1: [x0 + 0.5 * w, y0 + 1.02 * h], p2: [x0 + 0.14 * w, y0 + 0.88 * h], p3: [x0 + 0.08 * w, y0 + 0.44 * h], thickness: thick * 0.92 },
+    { p0: [x0 + 0.08 * w, y0 + 0.44 * h], p1: [x0 + 0.02 * w, y0 + 0.04 * h], p2: [x0 + 0.34 * w, y0 - 0.06 * h], p3: [x0 + 0.64 * w, y0 + 0.24 * h], thickness: thick },
+    { p0: [x0 + 0.64 * w, y0 + 0.24 * h], p1: [x0 + 0.74 * w, y0 + 0.44 * h], p2: [x0 + 0.78 * w, y0 + 0.74 * h], p3: [x0 + 0.8 * w, y0 + 0.92 * h], thickness: thick * 0.88 },
+    { p0: [x0 + 0.8 * w, y0 + 0.92 * h], p1: [x0 + 0.73 * w, y0 + 0.48 * h], p2: [x0 + 0.71 * w, y0 + 0.1 * h], p3: [x0 + 0.86 * w, y0 + 0.02 * h], thickness: thick },
+    { p0: [x0 + 0.86 * w, y0 + 0.02 * h], p1: [x0 + 0.96 * w, y0 - 0.04 * h], p2: [x0 + 1.06 * w, y0 + 0.06 * h], p3: [x0 + 1.15 * w, y0 + 0.22 * h], thickness: thick * 0.76 },
+  );
+  return { segs, endX: x0 + 1.15 * w };
+}
+
+function makeCursiveD(
+  x0: number,
+  y0: number,
+  h: number,
+  w: number,
+  thick: number,
+  hasLead: boolean,
+  exitConnector: boolean,
+): { segs: CubicSegment[]; endX: number } {
+  const segs: CubicSegment[] = [];
+  if (hasLead) {
+    segs.push({ p0: [x0, y0 + 0.24 * h], p1: [x0 + 0.16 * w, y0 + 0.66 * h], p2: [x0 + 0.46 * w, y0 + 0.98 * h], p3: [x0 + 0.66 * w, y0 + 0.84 * h], thickness: thick * 0.78 });
+  }
+  segs.push(
+    { p0: [x0 + 0.66 * w, y0 + 0.84 * h], p1: [x0 + 0.48 * w, y0 + 1.02 * h], p2: [x0 + 0.12 * w, y0 + 0.88 * h], p3: [x0 + 0.06 * w, y0 + 0.44 * h], thickness: thick * 0.92 },
+    { p0: [x0 + 0.06 * w, y0 + 0.44 * h], p1: [x0, y0 + 0.04 * h], p2: [x0 + 0.34 * w, y0 - 0.06 * h], p3: [x0 + 0.62 * w, y0 + 0.26 * h], thickness: thick },
+    { p0: [x0 + 0.62 * w, y0 + 0.26 * h], p1: [x0 + 0.77 * w, y0 + 0.76 * h], p2: [x0 + 0.92 * w, y0 + 1.5 * h], p3: [x0 + 0.96 * w, y0 + 1.94 * h], thickness: thick * 0.86 },
+    { p0: [x0 + 0.96 * w, y0 + 1.94 * h], p1: [x0 + 0.86 * w, y0 + 1.38 * h], p2: [x0 + 0.72 * w, y0 + 0.44 * h], p3: [x0 + 0.82 * w, y0 + 0.04 * h], thickness: thick },
+    exitConnector
+      ? { p0: [x0 + 0.82 * w, y0 + 0.04 * h], p1: [x0 + 0.92 * w, y0 - 0.04 * h], p2: [x0 + 1.06 * w, y0 + 0.06 * h], p3: [x0 + 1.16 * w, y0 + 0.24 * h], thickness: thick * 0.76 }
+      : { p0: [x0 + 0.82 * w, y0 + 0.04 * h], p1: [x0 + 0.92 * w, y0 - 0.04 * h], p2: [x0 + 1.02 * w, y0 + 0.04 * h], p3: [x0 + 1.08 * w, y0 + 0.14 * h], thickness: thick * 0.76 },
+  );
+  return { segs, endX: x0 + 1.16 * w };
+}
+
 /**
- * 为 4,200 颗粒子生成居中悬浮的连笔手写「Blossom」三维目标坐标 + 真实累计弧长书写进度
- * - 100% 粒子严格分布于文字笔画本身（彻底移除外围杂点）
- * - 按笔画弧长与笔宽加权均匀分层采样，杜绝局部堆积或断裂
+ * 原创双行错落连笔手写「To mummy / and daddy」三次贝塞尔笔画（严格按自然书写顺序排列）
+ * 第一行：To mummy（偏左上，舒展连笔）
+ * 第二行：and daddy（偏右下错落承接，行间留白充裕，零上下笔画干涉）
  */
-export function buildBlossomWordData(
-  count = 4200,
-  opts: { scale?: number; centerY?: number; depthZ?: number } = {},
+const PARENTS_EN_STROKES: readonly CubicSegment[] = (() => {
+  const segs: CubicSegment[] = [];
+  const y1 = 0.44;
+  const h = 0.35;
+  const w = 0.38;
+  const th = 0.042;
+
+  // T
+  segs.push(
+    { p0: [-2.38, 1.04], p1: [-2.14, 1.16], p2: [-1.78, 1.12], p3: [-1.54, 1.1], thickness: th * 0.92 },
+    { p0: [-1.92, 1.11], p1: [-1.98, 0.82], p2: [-2.06, 0.56], p3: [-2.18, 0.44], thickness: th * 1.08 },
+    { p0: [-2.18, 0.44], p1: [-2.24, 0.4], p2: [-2.3, 0.44], p3: [-2.24, 0.52], thickness: th * 0.84 },
+  );
+  // o
+  segs.push(
+    { p0: [-1.8, 0.66], p1: [-1.86, 0.48], p2: [-1.7, 0.38], p3: [-1.54, 0.44], thickness: th },
+    { p0: [-1.54, 0.44], p1: [-1.38, 0.5], p2: [-1.36, 0.72], p3: [-1.48, 0.8], thickness: th * 0.94 },
+    { p0: [-1.48, 0.8], p1: [-1.6, 0.86], p2: [-1.76, 0.78], p3: [-1.8, 0.66], thickness: th * 0.9 },
+    { p0: [-1.48, 0.8], p1: [-1.4, 0.72], p2: [-1.32, 0.72], p3: [-1.26, 0.76], thickness: th * 0.76 },
+  );
+
+  // mummy
+  let x = -0.94;
+  let r = makeCursiveM(x, y1, h, w, th); segs.push(...r.segs); x = r.endX;
+  r = makeCursiveU(x, y1, h, w, th); segs.push(...r.segs); x = r.endX;
+  r = makeCursiveM(x, y1, h, w, th); segs.push(...r.segs); x = r.endX;
+  r = makeCursiveM(x, y1, h, w, th); segs.push(...r.segs); x = r.endX;
+  r = makeCursiveY(x, y1, h, w, th, false); segs.push(...r.segs);
+
+  // Line 2: and daddy
+  const y2 = -0.64;
+  x = -1.78;
+  r = makeCursiveA(x, y2, h, w, th, false); segs.push(...r.segs); x = r.endX;
+  r = makeCursiveN(x, y2, h, w, th); segs.push(...r.segs); x = r.endX;
+  r = makeCursiveD(x, y2, h, w, th, true, false); segs.push(...r.segs); x = r.endX;
+
+  x += 0.36;
+  r = makeCursiveD(x, y2, h, w, th, false, true); segs.push(...r.segs); x = r.endX;
+  r = makeCursiveA(x, y2, h, w, th, true); segs.push(...r.segs); x = r.endX;
+  r = makeCursiveD(x, y2, h, w, th, true, true); segs.push(...r.segs); x = r.endX;
+  r = makeCursiveD(x, y2, h, w, th, true, true); segs.push(...r.segs); x = r.endX;
+  r = makeCursiveY(x, y2, h, w, th, true); segs.push(...r.segs);
+
+  // 自动水平居中至 x = 0，确保桌面与手机竖屏对称饱满
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (const s of segs) {
+    for (const p of [s.p0, s.p1, s.p2, s.p3]) {
+      if (p[0] < minX) minX = p[0];
+      if (p[0] > maxX) maxX = p[0];
+    }
+  }
+  const cx = 0.5 * (minX + maxX);
+  return segs.map((s) => ({
+    p0: [s.p0[0] - cx, s.p0[1]] as [number, number],
+    p1: [s.p1[0] - cx, s.p1[1]] as [number, number],
+    p2: [s.p2[0] - cx, s.p2[1]] as [number, number],
+    p3: [s.p3[0] - cx, s.p3[1]] as [number, number],
+    thickness: s.thickness,
+  }));
+})();
+
+function sampleStrokesToParticles(
+  strokes: readonly CubicSegment[],
+  count: number,
+  opts: { scale?: number; centerY?: number; depthZ?: number; xShift?: number; baseThick?: number; seed?: number },
 ): BlossomWordParticleData {
   const scale = opts.scale ?? 1.02;
   const centerY = opts.centerY ?? 0.14;
   const depthZ = opts.depthZ ?? 0.32;
-  const rnd = mulberry32(20261227);
+  const xShift = opts.xShift ?? 0;
+  const baseThick = opts.baseThick ?? 0.048;
+  const rnd = mulberry32(opts.seed ?? 20261227);
 
-  const lengths = BLOSSOM_STROKES.map((s) => approxSegmentLength(s, 32));
+  const lengths = strokes.map((s) => approxSegmentLength(s, 32));
   const totalLen = lengths.reduce((acc, v) => acc + v, 0);
 
   // 按弧长 × 笔宽因子加权分配粒子数，让粗笔饱满、细连笔不堆积
-  const weights = BLOSSOM_STROKES.map((s, idx) => lengths[idx] * (0.72 + 0.28 * ((s.thickness ?? 0.048) / 0.048)));
+  const weights = strokes.map((s, idx) => lengths[idx] * (0.72 + 0.28 * ((s.thickness ?? baseThick) / baseThick)));
   const totalWeight = weights.reduce((acc, v) => acc + v, 0);
 
   const positions = new Float32Array(count * 3);
@@ -139,14 +332,14 @@ export function buildBlossomWordData(
   let cursor = 0;
   let cumLen = 0;
 
-  for (let sIdx = 0; sIdx < BLOSSOM_STROKES.length; sIdx++) {
-    const seg = BLOSSOM_STROKES[sIdx];
+  for (let sIdx = 0; sIdx < strokes.length; sIdx++) {
+    const seg = strokes[sIdx];
     const segLen = lengths[sIdx];
     const segCount =
-      sIdx === BLOSSOM_STROKES.length - 1
+      sIdx === strokes.length - 1
         ? count - cursor
-        : Math.max(24, Math.round((weights[sIdx] / totalWeight) * count));
-    const thick = (seg.thickness ?? 0.048) * scale;
+        : Math.max(12, Math.round((weights[sIdx] / totalWeight) * count));
+    const thick = (seg.thickness ?? baseThick) * scale;
 
     for (let i = 0; i < segCount && cursor < count; i++) {
       // 分层抖动采样，保证沿笔画弧长均匀无断层
@@ -156,9 +349,9 @@ export function buildBlossomWordData(
       // 柔和饱满截面分布（中心偏密、边缘光滑）
       const ang = rnd() * Math.PI * 2;
       const rad = Math.pow(rnd(), 0.62) * thick;
-      const x = (bx - 0.06) * scale + Math.cos(ang) * rad;
+      const x = (bx + xShift) * scale + Math.cos(ang) * rad;
       const y = centerY + by * scale + Math.sin(ang) * rad;
-      const z = depthZ + (rnd() - 0.5) * 0.10;
+      const z = depthZ + (rnd() - 0.5) * 0.1;
 
       positions[cursor * 3] = x;
       positions[cursor * 3 + 1] = y;
@@ -172,6 +365,47 @@ export function buildBlossomWordData(
   }
 
   return { positions, strokeProgress };
+}
+
+/**
+ * 为 4,200 颗粒子生成居中悬浮的连笔手写「Blossom」三维目标坐标 + 真实累计弧长书写进度
+ * - 100% 粒子严格分布于文字笔画本身（彻底移除外围杂点）
+ * - 按笔画弧长与笔宽加权均匀分层采样，杜绝局部堆积或断裂
+ */
+export function buildBlossomWordData(
+  count = 4200,
+  opts: { scale?: number; centerY?: number; depthZ?: number } = {},
+): BlossomWordParticleData {
+  return sampleStrokesToParticles(BLOSSOM_STROKES, count, {
+    scale: opts.scale ?? 1.02,
+    centerY: opts.centerY ?? 0.14,
+    depthZ: opts.depthZ ?? 0.32,
+    xShift: -0.06,
+    baseThick: 0.048,
+    seed: 20261227,
+  });
+}
+
+/**
+ * 统一开场字形粒子入口：支持原版「Blossom」与双行连笔「To mummy and daddy」
+ * 复用完全相同的 4,200 颗粒子几何体、五段渐变与果冻物理，零新增 Draw Call
+ */
+export function buildIntroWordData(
+  introKey: IntroGlyphKey,
+  count = 4200,
+  opts: { scale?: number; centerY?: number; depthZ?: number } = {},
+): BlossomWordParticleData {
+  if (introKey === 'parents_en') {
+    return sampleStrokesToParticles(PARENTS_EN_STROKES, count, {
+      scale: opts.scale ?? 1.0,
+      centerY: opts.centerY ?? 0.08,
+      depthZ: opts.depthZ ?? 0.32,
+      xShift: 0,
+      baseThick: 0.042,
+      seed: 20261228,
+    });
+  }
+  return buildBlossomWordData(count, opts);
 }
 
 /** 兼容旧调用签名：直接返回 4,200 颗 Blossom 文字目标坐标 */

@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect, useRef } from 'react';
 import { useHandControl } from './gesture/useHandControl';
 import type { Point3D } from './gesture/gestureMath';
+import { decodeGiftPayload, parseRouteFromHash } from './gift/giftConfig';
 import { BlossomCanvas } from './scene/BlossomCanvas';
 import { liveTelemetry, useBlossomStore } from './store/useBlossomStore';
 import type {
@@ -13,6 +14,14 @@ import type {
 } from './types/blossom';
 import { BlossomHud } from './ui/BlossomHud';
 import { useVoiceControl } from './voice/useVoiceControl';
+
+// 按需懒加载赠礼覆盖层与工坊：原版主站（/）首屏零额外代码与字体开销
+const GiftExperienceOverlay = lazy(() =>
+  import('./gift/GiftExperienceOverlay').then((m) => ({ default: m.GiftExperienceOverlay })),
+);
+const GiftStudio = lazy(() =>
+  import('./gift/GiftStudio').then((m) => ({ default: m.GiftStudio })),
+);
 
 declare global {
   interface Window {
@@ -53,6 +62,8 @@ declare global {
       enterSandboxFromHello: () => void;
       replayIntro: () => void;
       setIntroPhase: (phase: IntroPhase) => void;
+      triggerGiftCard: () => boolean;
+      closeGiftCard: () => void;
       execVoiceCommand: (
         text: string,
         opts?: { isFinal?: boolean; utteranceId?: number; alternatives?: { text: string; confidence: number }[] },
@@ -70,6 +81,9 @@ declare global {
 export function App() {
   const handControl = useHandControl();
   const voiceControl = useVoiceControl();
+  const appMode = useBlossomStore((s) => s.appMode);
+  const giftError = useBlossomStore((s) => s.giftError);
+  const routeSeqRef = useRef(0);
 
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -79,6 +93,43 @@ export function App() {
     mq.addEventListener('change', sync);
     return () => mq.removeEventListener('change', sync);
   }, []);
+
+  // 三态路由同步（/ 原版主站 | /#studio 赠礼工坊 | /#gift=<payload> 收礼体验）
+  // 每次切换均彻底释放语音/手势并原子重置状态，确保不同赠礼与主站绝对零串联
+  useEffect(() => {
+    const syncRoute = async () => {
+      const seq = ++routeSeqRef.current;
+      if (voiceControl.listening) voiceControl.stop('切换页面模式，已释放麦克风。');
+      if (handControl.running) handControl.stop('切换页面模式，已释放摄像头。');
+
+      const parsed = parseRouteFromHash(window.location.hash);
+      if (parsed.mode === 'main') {
+        useBlossomStore.getState().applyRouteState('main', null, null);
+        return;
+      }
+      if (parsed.mode === 'studio') {
+        useBlossomStore.getState().applyRouteState('studio', null, null, { skipIntro: true });
+        return;
+      }
+      const decoded = await decodeGiftPayload(parsed.rawToken ?? '');
+      if (seq !== routeSeqRef.current) return;
+      if (!decoded.ok) {
+        useBlossomStore.getState().applyRouteState('gift', null, decoded.message, { skipIntro: true });
+        return;
+      }
+      useBlossomStore.getState().applyRouteState('gift', decoded.config, null);
+    };
+
+    void syncRoute();
+    const onHashChange = () => {
+      void syncRoute();
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      routeSeqRef.current++;
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, [handControl, voiceControl]);
 
   useEffect(() => {
     window.gestureBloom = Object.freeze({
@@ -92,6 +143,12 @@ export function App() {
       getState: () => {
         const s = useBlossomStore.getState();
         return {
+          appMode: s.appMode,
+          giftIntroKey: s.giftIntroKey,
+          giftCardStage: s.giftCardStage,
+          giftClueState: s.giftClueState,
+          giftError: s.giftError,
+          hasActiveGift: Boolean(s.activeGift),
           introPhase: s.introPhase,
           introWriteReady: s.introWriteReady,
           writeProgress: Number(liveTelemetry.writeProgress.toFixed(3)),
@@ -201,6 +258,8 @@ export function App() {
       enterSandboxFromHello: () => useBlossomStore.getState().enterSandboxFromHello(),
       replayIntro: () => useBlossomStore.getState().replayIntro(),
       setIntroPhase: (phase: IntroPhase) => useBlossomStore.getState().setIntroPhase(phase),
+      triggerGiftCard: () => useBlossomStore.getState().triggerGiftCard(),
+      closeGiftCard: () => useBlossomStore.getState().closeGiftCard(),
       execVoiceCommand: (text, opts) => voiceControl.execTranscript(text, opts),
       feedLandmarks: (landmarks, worldLandmarks, seconds, aspectRatio) =>
         handControl.feedSyntheticLandmarks(landmarks, worldLandmarks, seconds, aspectRatio),
@@ -208,9 +267,19 @@ export function App() {
   }, [handControl, voiceControl]);
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell mode-${appMode}`}>
       <BlossomCanvas />
       <BlossomHud handControl={handControl} voiceControl={voiceControl} />
+      {(appMode !== 'main' || giftError) && (
+        <Suspense fallback={null}>
+          <GiftExperienceOverlay />
+        </Suspense>
+      )}
+      {appMode === 'studio' && (
+        <Suspense fallback={null}>
+          <GiftStudio />
+        </Suspense>
+      )}
     </div>
   );
 }
